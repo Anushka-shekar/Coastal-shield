@@ -12,5 +12,6 @@ router = APIRouter(prefix="/investigations", tags=["Investigations"])
 def read_investigations(
     status: Optional[str] = Query(default=None),
     severity: Optional[str] = Query(default=None),
+    region: Optional[str] = Query(default=None),
 ) -> InvestigationListResponse:
-    return list_investigations(status=status, severity=severity)
+    return list_investigations(status=status, severity=severity, region=region)

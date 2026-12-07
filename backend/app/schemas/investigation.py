@@ -20,6 +20,8 @@ class InvestigationCase(BaseModel):
     title: str
     category: str
     region: str
+    macro_region: str
+    region_tags: list[str] = []
     related_vessel_id: str
     related_vessel_name: str
     status: InvestigationStatus

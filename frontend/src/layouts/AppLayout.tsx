@@ -61,15 +61,17 @@ export const AppLayout: React.FC = () => {
         .filter(
           (v) =>
             v.id.toLowerCase().includes(q) ||
-            v.vessel_name.toLowerCase().includes(q) ||
-            v.region.toLowerCase().includes(q)
+            (v.vessel_name ?? "").toLowerCase().includes(q) ||
+            (v.mmsi ?? "").toLowerCase().includes(q) ||
+            v.region.toLowerCase().includes(q) ||
+            v.macro_region.toLowerCase().includes(q)
         )
         .slice(0, 4)
         .map((v) => ({
           id: v.id,
-          title: `${v.id} · ${v.vessel_name}`,
+          title: `${v.id} · ${v.vessel_name ?? "Not available"}`,
           subtitle: `${v.region} · ${v.status}`,
-          route: "/vessel-intelligence",
+          route: "/coastal-monitoring",
         })) ?? [];
 
     const caseHits =

@@ -13,14 +13,14 @@ export type VesselStatus =
   | "Anchored / Nominal";
 
 export type ObservationSource =
-  | "SAR Satellite (Sample)"
+  | "Sentinel-1 SAR (Sample)"
   | "AIS Terrestrial (Sample)"
   | "Optical EO (Sample)"
   | "Coastal Radar (Sample)";
 
 export interface VesselObservation {
   id: string;
-  vessel_name: string;
+  vessel_name: string | null;
   mmsi: string | null;
   imo: string | null;
   flag: string;
@@ -29,6 +29,8 @@ export interface VesselObservation {
   latitude: number;
   longitude: number;
   region: string;
+  macro_region: string;
+  region_tags: string[];
   speed_knots: number;
   heading_deg: number;
   source: ObservationSource;
@@ -43,6 +45,35 @@ export interface VesselListResponse {
   items: VesselObservation[];
   total: number;
   regions: string[];
+  macro_regions: string[];
+  metadata: SampleMetadata;
+}
+
+export type CoverageCategory =
+  | "satellite_observations"
+  | "ais_records"
+  | "historical_observations"
+  | "no_data"
+  | "unknown";
+
+export interface DataCoverageZone {
+  id: string;
+  name: string;
+  region: string;
+  macro_region: string;
+  coverage_type: CoverageCategory;
+  label: string;
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+  notes: string;
+  data_label: string;
+}
+
+export interface CoverageListResponse {
+  items: DataCoverageZone[];
+  total: number;
   metadata: SampleMetadata;
 }
 
@@ -59,6 +90,8 @@ export interface InvestigationCase {
   title: string;
   category: string;
   region: string;
+  macro_region: string;
+  region_tags: string[];
   related_vessel_id: string;
   related_vessel_name: string;
   status: InvestigationStatus;
@@ -90,6 +123,8 @@ export interface EnvironmentalAlert {
   indicator_type: string;
   coastal_zone: string;
   region: string;
+  macro_region: string;
+  region_tags: string[];
   latitude: number;
   longitude: number;
   severity: AlertSeverity;
@@ -136,6 +171,12 @@ export interface ActivityPoint {
 }
 
 export interface DashboardSummaryResponse {
+  selected_region: string;
+  available_regions: string[];
+  global_observation_count: number;
+  regional_observation_count: number;
+  regional_investigation_count: number;
+  global_ais_correlation_rate: number;
   stats: DashboardStatCard[];
   recent_observations: VesselObservation[];
   investigation_overview: InvestigationCase[];
@@ -202,4 +243,14 @@ export interface SettingsOverviewResponse {
     secrets_loaded_from_env: boolean;
     api_keys_required_phase1: boolean;
   };
+}
+
+export interface GeocodedLocation {
+  id: string;
+  name: string;
+  category: string;
+  latitude: number;
+  longitude: number;
+  zoom: number;
+  source: "Curated Maritime Gazetteer" | "OpenStreetMap Nominatim";
 }

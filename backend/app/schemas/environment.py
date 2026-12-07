@@ -6,7 +6,11 @@ from pydantic import BaseModel
 from app.schemas.common import SampleMetadata
 
 AlertSeverity = Literal["Critical", "High", "Moderate", "Advisory"]
-AlertStatus = Literal["Active Sample Alert", "Monitoring", "Resolved (Sample)"]
+AlertStatus = Literal[
+    "Active Sample Alert",
+    "Monitoring",
+    "Resolved (Sample)",
+]
 
 
 class EnvironmentalAlert(BaseModel):
@@ -15,6 +19,8 @@ class EnvironmentalAlert(BaseModel):
     indicator_type: str
     coastal_zone: str
     region: str
+    macro_region: str
+    region_tags: list[str] = []
     latitude: float
     longitude: float
     severity: AlertSeverity

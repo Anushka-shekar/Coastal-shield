@@ -5,6 +5,7 @@ from app.services.sample_data import (
     SAMPLE_ENV_ALERTS,
     SAMPLE_ENV_INDICATORS,
     get_sample_metadata,
+    matches_region,
 )
 
 
@@ -16,8 +17,8 @@ def list_environment_alerts(
 
     if severity and severity != "All Severities":
         filtered = [a for a in filtered if a.severity == severity]
-    if region and region != "All Regions":
-        filtered = [a for a in filtered if a.region == region]
+    if region and region not in ("All Regions", "Global View"):
+        filtered = [a for a in filtered if matches_region(a, region)]
 
     return EnvironmentAlertsResponse(
         items=filtered,

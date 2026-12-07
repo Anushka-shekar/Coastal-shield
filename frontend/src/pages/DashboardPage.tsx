@@ -1,10 +1,11 @@
-import React from "react";
+import React, { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Activity,
   AlertTriangle,
   ArrowUpRight,
   FolderSearch,
+  Globe,
   Radio,
   Ship,
 } from "lucide-react";
@@ -18,7 +19,12 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { MaritimeMap } from "../components/MaritimeMap";
+import {
+  GLOBAL_MAP_CENTER,
+  GLOBAL_MAP_ZOOM,
+  MAP_REGIONS,
+  MaritimeMap,
+} from "../components/MaritimeMap";
 import { SampleDataBadge, SampleDataBanner } from "../components/SampleDataBanner";
 import { StatCard } from "../components/StatCard";
 import { ErrorPanel, LoadingPanel } from "../components/StatePanel";
@@ -34,12 +40,37 @@ const STAT_ICON_MAP = {
 };
 
 export const DashboardPage: React.FC = () => {
-  const summaryQuery = useApiQuery((signal) => apiClient.getDashboardSummary(signal), []);
-  const envQuery = useApiQuery((signal) => apiClient.getEnvironmentAlerts(undefined, signal), []);
-  const vesselsQuery = useApiQuery((signal) => apiClient.getVessels(undefined, signal), []);
+  const [selectedRegion, setSelectedRegion] = useState<string>("Global View");
+  const [showVessels, setShowVessels] = useState<boolean>(true);
+  const [showEnvFlags, setShowEnvFlags] = useState<boolean>(true);
+  const [showCoverageLayer, setShowCoverageLayer] = useState<boolean>(false);
+
+  const summaryQuery = useApiQuery(
+    (signal) => apiClient.getDashboardSummary(selectedRegion, signal),
+    [selectedRegion]
+  );
+  const envQuery = useApiQuery(
+    (signal) => apiClient.getEnvironmentAlerts({ region: selectedRegion }, signal),
+    [selectedRegion]
+  );
+  const vesselsQuery = useApiQuery(
+    (signal) => apiClient.getVessels({ region: selectedRegion }, signal),
+    [selectedRegion]
+  );
+  const coverageQuery = useApiQuery(
+    (signal) => apiClient.getCoverageZones(selectedRegion, signal),
+    [selectedRegion]
+  );
+
+  const regionPreset = useMemo(() => {
+    if (selectedRegion === "Global View") {
+      return { center: GLOBAL_MAP_CENTER, zoom: GLOBAL_MAP_ZOOM };
+    }
+    return MAP_REGIONS[selectedRegion] ?? { center: GLOBAL_MAP_CENTER, zoom: GLOBAL_MAP_ZOOM };
+  }, [selectedRegion]);
 
   if (summaryQuery.loading) {
-    return <LoadingPanel message="Loading Dashboard summary from FastAPI..." />;
+    return <LoadingPanel message="Loading Global Dashboard summary from FastAPI..." />;
   }
 
   if (summaryQuery.error || !summaryQuery.data) {
@@ -51,25 +82,56 @@ export const DashboardPage: React.FC = () => {
     );
   }
 
-  const { stats, recent_observations, investigation_overview, activity_series, environmental_indicators, metadata } =
-    summaryQuery.data;
+  const {
+    available_regions,
+    stats,
+    recent_observations,
+    investigation_overview,
+    activity_series,
+    environmental_indicators,
+    metadata,
+  } = summaryQuery.data;
 
   const mapVessels = vesselsQuery.data?.items ?? recent_observations;
   const mapAlerts = envQuery.data?.items ?? [];
+  const mapCoverage = coverageQuery.data?.items ?? [];
+
+  const fullMonitorTarget =
+    selectedRegion === "Global View"
+      ? "/coastal-monitoring"
+      : `/coastal-monitoring?region=${encodeURIComponent(selectedRegion)}`;
 
   return (
     <div className="space-y-5">
-      {/* Header */}
+      {/* Header + Global/Region Scope Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-slate-100">
-            Maritime &amp; Coastal Operations Overview
+            Global Maritime &amp; Coastal Operations Overview
           </h1>
           <p className="mt-0.5 text-xs text-slate-400">
-            Unified command view for sample vessel observations, active case placeholders, and coastal environmental flags.
+            Worldwide maritime command view for sample vessel observations, active investigations, and environmental monitoring.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-1.5 rounded-md border border-[#1d365a] bg-[#0a172b] px-2.5 py-1">
+            <Globe className="h-3.5 w-3.5 text-cyan-400" />
+            <label htmlFor="dashboard-region-scope" className="sr-only">
+              Select Dashboard Region Scope
+            </label>
+            <select
+              id="dashboard-region-scope"
+              value={selectedRegion}
+              onChange={(e) => setSelectedRegion(e.target.value)}
+              className="bg-transparent text-xs font-medium text-slate-100 focus:outline-none"
+            >
+              {available_regions.map((region) => (
+                <option key={region} value={region} className="bg-[#0a1628] text-slate-100">
+                  {region}
+                </option>
+              ))}
+            </select>
+          </div>
           <SampleDataBadge label="DEMO DATA" />
           <span className="rounded border border-[#1d3558] bg-[#0a172b] px-2.5 py-1 font-mono text-[11px] text-slate-300">
             {metadata.phase}
@@ -98,19 +160,18 @@ export const DashboardPage: React.FC = () => {
         })}
       </section>
 
-      {/* Main grid: Map + Maritime Activity Chart */}
+      {/* Main grid: Global Map + Maritime Activity Chart */}
       <section className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-        {/* A. Maritime Activity Map */}
         <div className="xl:col-span-7 space-y-2.5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <h2 className="text-sm font-semibold text-slate-100">
-                Maritime Activity Map
+                Global Maritime Activity Map ({selectedRegion})
               </h2>
               <SampleDataBadge label="SAMPLE DATA" />
             </div>
             <Link
-              to="/coastal-monitoring"
+              to={fullMonitorTarget}
               className="inline-flex items-center gap-1 text-xs font-medium text-cyan-300 hover:text-cyan-200"
             >
               Open Full Monitor
@@ -120,13 +181,21 @@ export const DashboardPage: React.FC = () => {
           <MaritimeMap
             vessels={mapVessels}
             environmentalAlerts={mapAlerts}
-            center={[8.5, 88.0]}
-            zoom={4}
-            heightClass="h-[360px]"
+            coverageZones={mapCoverage}
+            center={regionPreset.center}
+            zoom={regionPreset.zoom}
+            heightClass="h-[370px]"
+            showVessels={showVessels}
+            showEnvFlags={showEnvFlags}
+            showCoverageLayer={showCoverageLayer}
+            onToggleVessels={() => setShowVessels((prev) => !prev)}
+            onToggleEnvFlags={() => setShowEnvFlags((prev) => !prev)}
+            onToggleCoverageLayer={() => setShowCoverageLayer((prev) => !prev)}
+            onResetView={() => setSelectedRegion("Global View")}
           />
         </div>
 
-        {/* D. Maritime Activity Chart */}
+        {/* Maritime Activity Chart */}
         <div className="xl:col-span-5 flex flex-col rounded-lg border border-[#1a3050] bg-[#0a1628] p-4">
           <div className="flex items-center justify-between gap-2">
             <div>
@@ -134,12 +203,12 @@ export const DashboardPage: React.FC = () => {
                 Sample Vessel Observations Over Time
               </h2>
               <p className="text-[11px] text-slate-400">
-                24h sample breakdown (AIS correlated vs. uncorrelated SAR/EO)
+                24h global sample breakdown (AIS correlated vs. uncorrelated SAR/EO)
               </p>
             </div>
             <SampleDataBadge label="SAMPLE DATA" />
           </div>
-          <div className="mt-4 h-[310px] w-full flex-1">
+          <div className="mt-4 h-[335px] w-full flex-1">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart
                 data={activity_series}
@@ -198,12 +267,12 @@ export const DashboardPage: React.FC = () => {
         </div>
       </section>
 
-      {/* B. Recent Observations */}
+      {/* Recent Observations */}
       <section className="rounded-lg border border-[#1a3050] bg-[#0a1628]">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#162b49] px-4 py-3">
           <div className="flex items-center gap-2">
             <h2 className="text-sm font-semibold text-slate-100">
-              Recent Observations
+              Recent Observations ({selectedRegion})
             </h2>
             <SampleDataBadge label="SAMPLE DATA" />
           </div>
@@ -223,33 +292,43 @@ export const DashboardPage: React.FC = () => {
                 <th className="px-4 py-2.5 font-medium">Vessel ID</th>
                 <th className="px-4 py-2.5 font-medium">Vessel Name</th>
                 <th className="px-4 py-2.5 font-medium">Observation Time (UTC)</th>
-                <th className="px-4 py-2.5 font-medium">Location</th>
+                <th className="px-4 py-2.5 font-medium">Region</th>
                 <th className="px-4 py-2.5 font-medium">Source</th>
                 <th className="px-4 py-2.5 font-medium">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#132642]">
-              {recent_observations.map((obs) => (
-                <tr key={obs.id} className="transition hover:bg-[#0e1e36]">
-                  <td className="px-4 py-2.5 font-mono font-medium text-cyan-300">
-                    {obs.id}
-                  </td>
-                  <td className="px-4 py-2.5 text-slate-100">{obs.vessel_name}</td>
-                  <td className="px-4 py-2.5 font-mono text-slate-300">
-                    {new Date(obs.observed_at).toISOString().replace("T", " ").slice(0, 16)}
-                  </td>
-                  <td className="px-4 py-2.5 text-slate-300">
-                    <div>{obs.region}</div>
-                    <div className="font-mono text-[10px] text-slate-500">
-                      {obs.latitude.toFixed(2)}, {obs.longitude.toFixed(2)}
-                    </div>
-                  </td>
-                  <td className="px-4 py-2.5 text-slate-300">{obs.source}</td>
-                  <td className="px-4 py-2.5">
-                    <StatusBadge status={obs.status} />
+              {recent_observations.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-6 text-center text-slate-400">
+                    No sample observations recorded in {selectedRegion}.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                recent_observations.map((obs) => (
+                  <tr key={obs.id} className="transition hover:bg-[#0e1e36]">
+                    <td className="px-4 py-2.5 font-mono font-medium text-cyan-300">
+                      {obs.id}
+                    </td>
+                    <td className="px-4 py-2.5 text-slate-100">
+                      {obs.vessel_name ?? "Not available"}
+                    </td>
+                    <td className="px-4 py-2.5 font-mono text-slate-300">
+                      {new Date(obs.observed_at).toISOString().replace("T", " ").slice(0, 16)}
+                    </td>
+                    <td className="px-4 py-2.5 text-slate-300">
+                      <div>{obs.region}</div>
+                      <div className="font-mono text-[10px] text-slate-500">
+                        {obs.latitude.toFixed(2)}, {obs.longitude.toFixed(2)}
+                      </div>
+                    </td>
+                    <td className="px-4 py-2.5 text-slate-300">{obs.source}</td>
+                    <td className="px-4 py-2.5">
+                      <StatusBadge status={obs.status} />
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
@@ -257,7 +336,6 @@ export const DashboardPage: React.FC = () => {
 
       {/* Bottom grid: Investigation Overview + Environmental Monitoring Summary */}
       <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* C. Investigation Overview */}
         <div className="lg:col-span-7 rounded-lg border border-[#1a3050] bg-[#0a1628]">
           <div className="flex items-center justify-between border-b border-[#162b49] px-4 py-3">
             <div className="flex items-center gap-2">
@@ -275,35 +353,42 @@ export const DashboardPage: React.FC = () => {
             </Link>
           </div>
           <div className="divide-y divide-[#132642]">
-            {investigation_overview.map((item) => (
-              <div
-                key={item.id}
-                className="flex flex-col justify-between gap-2 px-4 py-3 sm:flex-row sm:items-center"
-              >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs font-semibold text-cyan-300">
-                      {item.id}
-                    </span>
-                    <StatusBadge status={item.severity} />
-                    <span className="text-xs text-slate-400">{item.region}</span>
-                  </div>
-                  <p className="mt-1 truncate text-sm font-medium text-slate-100">
-                    {item.title}
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-slate-400">
-                    Target: {item.related_vessel_name} ({item.related_vessel_id})
-                  </p>
-                </div>
-                <div className="shrink-0">
-                  <StatusBadge status={item.status} />
-                </div>
+            {investigation_overview.length === 0 ? (
+              <div className="px-4 py-6 text-center text-xs text-slate-400">
+                No sample investigation cases in {selectedRegion}.
               </div>
-            ))}
+            ) : (
+              investigation_overview.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex flex-col justify-between gap-2 px-4 py-3 sm:flex-row sm:items-center"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs font-semibold text-cyan-300">
+                        {item.id}
+                      </span>
+                      <StatusBadge status={item.severity} />
+                      <span className="text-xs text-slate-400">
+                        {item.region} · {item.macro_region}
+                      </span>
+                    </div>
+                    <p className="mt-1 truncate text-sm font-medium text-slate-100">
+                      {item.title}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-400">
+                      Target: {item.related_vessel_name} ({item.related_vessel_id})
+                    </p>
+                  </div>
+                  <div className="shrink-0">
+                    <StatusBadge status={item.status} />
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
 
-        {/* E. Environmental Monitoring Summary */}
         <div className="lg:col-span-5 rounded-lg border border-[#1a3050] bg-[#0a1628]">
           <div className="flex items-center justify-between border-b border-[#162b49] px-4 py-3">
             <div className="flex items-center gap-2">

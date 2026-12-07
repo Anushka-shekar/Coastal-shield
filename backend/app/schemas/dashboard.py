@@ -23,6 +23,12 @@ class ActivityPoint(BaseModel):
 
 
 class DashboardSummaryResponse(BaseModel):
+    selected_region: str
+    available_regions: list[str]
+    global_observation_count: int
+    regional_observation_count: int
+    regional_investigation_count: int
+    global_ais_correlation_rate: float
     stats: list[DashboardStatCard]
     recent_observations: list[VesselObservation]
     investigation_overview: list[InvestigationCase]

@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import (
+    coverage,
     dashboard,
     environment,
     health,
@@ -38,13 +39,14 @@ def create_app() -> FastAPI:
     application.include_router(vessels.router, prefix=prefix)
     application.include_router(investigations.router, prefix=prefix)
     application.include_router(environment.router, prefix=prefix)
+    application.include_router(coverage.router, prefix=prefix)
     application.include_router(reports.router, prefix=prefix)
 
     @application.get("/")
     def root() -> dict[str, str]:
         return {
             "service": settings.app_name,
-            "phase": "Phase 1 - Project Foundation",
+            "phase": "Phase 2 - Interactive Global Coastal Intelligence",
             "docs": "/docs",
             "health": f"{prefix}/health",
         }

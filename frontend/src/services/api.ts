@@ -1,4 +1,5 @@
 import type {
+  CoverageListResponse,
   DashboardSummaryResponse,
   EnvironmentAlertsResponse,
   HealthResponse,
@@ -30,15 +31,30 @@ async function fetchJson<T>(path: string, signal?: AbortSignal): Promise<T> {
 export const apiClient = {
   getHealth: (signal?: AbortSignal) => fetchJson<HealthResponse>("/health", signal),
 
-  getDashboardSummary: (signal?: AbortSignal) =>
-    fetchJson<DashboardSummaryResponse>("/dashboard/summary", signal),
+  getDashboardSummary: (region?: string, signal?: AbortSignal) => {
+    const query = new URLSearchParams();
+    if (region && region !== "Global View" && region !== "All Regions") {
+      query.set("region", region);
+    }
+    const qs = query.toString();
+    return fetchJson<DashboardSummaryResponse>(
+      `/dashboard/summary${qs ? `?${qs}` : ""}`,
+      signal
+    );
+  },
 
   getVessels: (
-    params?: { region?: string; status?: string; source?: string; search?: string },
+    params?: {
+      region?: string;
+      status?: string;
+      source?: string;
+      search?: string;
+      sortOrder?: "asc" | "desc";
+    },
     signal?: AbortSignal
   ) => {
     const query = new URLSearchParams();
-    if (params?.region && params.region !== "All Regions") {
+    if (params?.region && params.region !== "All Regions" && params.region !== "Global View") {
       query.set("region", params.region);
     }
     if (params?.status && params.status !== "All Statuses") {
@@ -50,12 +66,15 @@ export const apiClient = {
     if (params?.search?.trim()) {
       query.set("search", params.search.trim());
     }
+    if (params?.sortOrder) {
+      query.set("sort_order", params.sortOrder);
+    }
     const qs = query.toString();
     return fetchJson<VesselListResponse>(`/vessels${qs ? `?${qs}` : ""}`, signal);
   },
 
   getInvestigations: (
-    params?: { status?: string; severity?: string },
+    params?: { status?: string; severity?: string; region?: string },
     signal?: AbortSignal
   ) => {
     const query = new URLSearchParams();
@@ -64,6 +83,9 @@ export const apiClient = {
     }
     if (params?.severity && params.severity !== "All Severities") {
       query.set("severity", params.severity);
+    }
+    if (params?.region && params.region !== "All Regions" && params.region !== "Global View") {
+      query.set("region", params.region);
     }
     const qs = query.toString();
     return fetchJson<InvestigationListResponse>(
@@ -80,12 +102,24 @@ export const apiClient = {
     if (params?.severity && params.severity !== "All Severities") {
       query.set("severity", params.severity);
     }
-    if (params?.region && params.region !== "All Regions") {
+    if (params?.region && params.region !== "All Regions" && params.region !== "Global View") {
       query.set("region", params.region);
     }
     const qs = query.toString();
     return fetchJson<EnvironmentAlertsResponse>(
       `/environment/alerts${qs ? `?${qs}` : ""}`,
+      signal
+    );
+  },
+
+  getCoverageZones: (region?: string, signal?: AbortSignal) => {
+    const query = new URLSearchParams();
+    if (region && region !== "All Regions" && region !== "Global View") {
+      query.set("region", region);
+    }
+    const qs = query.toString();
+    return fetchJson<CoverageListResponse>(
+      `/coverage${qs ? `?${qs}` : ""}`,
       signal
     );
   },
