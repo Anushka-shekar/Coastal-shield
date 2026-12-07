@@ -1,0 +1,205 @@
+export interface SampleMetadata {
+  data_label: "SAMPLE_DATA" | "DEMO_DATA";
+  is_live: boolean;
+  phase: string;
+  notice: string;
+  generated_at: string;
+}
+
+export type VesselStatus =
+  | "AIS Correlated"
+  | "Uncorrelated / Dark"
+  | "Under Investigation"
+  | "Anchored / Nominal";
+
+export type ObservationSource =
+  | "SAR Satellite (Sample)"
+  | "AIS Terrestrial (Sample)"
+  | "Optical EO (Sample)"
+  | "Coastal Radar (Sample)";
+
+export interface VesselObservation {
+  id: string;
+  vessel_name: string;
+  mmsi: string | null;
+  imo: string | null;
+  flag: string;
+  vessel_type: string;
+  length_m: number;
+  latitude: number;
+  longitude: number;
+  region: string;
+  speed_knots: number;
+  heading_deg: number;
+  source: ObservationSource;
+  status: VesselStatus;
+  confidence_score: number;
+  observed_at: string;
+  notes: string;
+  data_label: string;
+}
+
+export interface VesselListResponse {
+  items: VesselObservation[];
+  total: number;
+  regions: string[];
+  metadata: SampleMetadata;
+}
+
+export type InvestigationStatus =
+  | "Open"
+  | "In Review"
+  | "Pending Evidence"
+  | "Closed - Verified";
+
+export type SeverityLevel = "Critical" | "High" | "Moderate" | "Low";
+
+export interface InvestigationCase {
+  id: string;
+  title: string;
+  category: string;
+  region: string;
+  related_vessel_id: string;
+  related_vessel_name: string;
+  status: InvestigationStatus;
+  severity: SeverityLevel;
+  assigned_unit: string;
+  created_at: string;
+  updated_at: string;
+  summary: string;
+  evidence_placeholders: string[];
+  next_phase_capability: string;
+  data_label: string;
+}
+
+export interface InvestigationListResponse {
+  items: InvestigationCase[];
+  total: number;
+  metadata: SampleMetadata;
+}
+
+export type AlertSeverity = "Critical" | "High" | "Moderate" | "Advisory";
+export type AlertStatus =
+  | "Active Sample Alert"
+  | "Monitoring"
+  | "Resolved (Sample)";
+
+export interface EnvironmentalAlert {
+  id: string;
+  title: string;
+  indicator_type: string;
+  coastal_zone: string;
+  region: string;
+  latitude: number;
+  longitude: number;
+  severity: AlertSeverity;
+  status: AlertStatus;
+  detection_source: string;
+  estimated_area_km2: number;
+  detected_at: string;
+  summary: string;
+  recommended_actions: string[];
+  data_label: string;
+}
+
+export interface EnvironmentalIndicator {
+  id: string;
+  label: string;
+  value: string;
+  unit: string;
+  trend: string;
+  status: string;
+  data_label: string;
+}
+
+export interface EnvironmentAlertsResponse {
+  items: EnvironmentalAlert[];
+  indicators: EnvironmentalIndicator[];
+  total: number;
+  metadata: SampleMetadata;
+}
+
+export interface DashboardStatCard {
+  key: string;
+  label: string;
+  value: string;
+  delta_label: string;
+  status_tone: string;
+  data_label: string;
+}
+
+export interface ActivityPoint {
+  time_label: string;
+  ais_correlated: number;
+  uncorrelated_detections: number;
+  environmental_flags: number;
+}
+
+export interface DashboardSummaryResponse {
+  stats: DashboardStatCard[];
+  recent_observations: VesselObservation[];
+  investigation_overview: InvestigationCase[];
+  activity_series: ActivityPoint[];
+  environmental_indicators: EnvironmentalIndicator[];
+  metadata: SampleMetadata;
+}
+
+export interface IntelligenceReport {
+  id: string;
+  title: string;
+  case_id: string;
+  region: string;
+  classification: string;
+  status: "Sample Draft" | "Sample Approved" | "Archived Sample";
+  author_placeholder: string;
+  created_at: string;
+  executive_summary: string;
+  key_findings: string[];
+  data_sources_used: string[];
+  data_label: string;
+}
+
+export interface ReportListResponse {
+  items: IntelligenceReport[];
+  total: number;
+  metadata: SampleMetadata;
+}
+
+export interface HealthResponse {
+  status: string;
+  service: string;
+  version: string;
+  environment: string;
+  data_mode: string;
+  database: {
+    configured: boolean;
+    engine_planned: string;
+    status: string;
+  };
+  timestamp: string;
+}
+
+export interface SettingsOverviewResponse {
+  application: {
+    name: string;
+    version: string;
+    environment: string;
+    data_mode: string;
+    phase: string;
+  };
+  integrations: {
+    satellite_ingestion_enabled: boolean;
+    ais_stream_enabled: boolean;
+    ai_agents_enabled: boolean;
+  };
+  database: {
+    configured: boolean;
+    engine_planned: string;
+    status: string;
+  };
+  security: {
+    cors_origins_count: number;
+    secrets_loaded_from_env: boolean;
+    api_keys_required_phase1: boolean;
+  };
+}
