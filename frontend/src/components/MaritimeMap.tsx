@@ -3,6 +3,7 @@ import L from "leaflet";
 import {
   MapContainer,
   Marker,
+  Polygon,
   Popup,
   Rectangle,
   TileLayer,
@@ -14,6 +15,7 @@ import type {
   DataCoverageZone,
   EnvironmentalAlert,
   GeocodedLocation,
+  SatelliteObservation,
   VesselObservation,
   VesselStatus,
 } from "../types";
@@ -168,10 +170,45 @@ function createLocationPinIcon(): L.DivIcon {
   });
 }
 
+function extractSatelliteRings(obs: SatelliteObservation): [number, number][][] {
+  const geom = obs.geometry;
+  if (geom && Array.isArray(geom.coordinates)) {
+    if (geom.type === "Polygon") {
+      const rings = geom.coordinates as number[][][];
+      return rings
+        .filter((ring) => Array.isArray(ring) && ring.length >= 3)
+        .map((ring) => ring.map(([lon, lat]) => [lat, lon] as [number, number]));
+    }
+    if (geom.type === "MultiPolygon") {
+      const polys = geom.coordinates as number[][][][];
+      const out: [number, number][][] = [];
+      for (const poly of polys) {
+        if (Array.isArray(poly) && Array.isArray(poly[0]) && poly[0].length >= 3) {
+          out.push(poly[0].map(([lon, lat]) => [lat, lon] as [number, number]));
+        }
+      }
+      if (out.length > 0) return out;
+    }
+  }
+  if (obs.bbox.length === 4) {
+    const [west, south, east, north] = obs.bbox;
+    return [
+      [
+        [south, west],
+        [north, west],
+        [north, east],
+        [south, east],
+      ],
+    ];
+  }
+  return [];
+}
+
 const MapViewportController: React.FC<{
   center: [number, number];
   zoom: number;
   vessels: VesselObservation[];
+  satelliteObservations: SatelliteObservation[];
   fitTrigger: number;
   resetTrigger: number;
   focusVessel?: VesselObservation | null;
@@ -181,6 +218,7 @@ const MapViewportController: React.FC<{
   center,
   zoom,
   vessels,
+  satelliteObservations,
   fitTrigger,
   resetTrigger,
   focusVessel,
@@ -200,13 +238,25 @@ const MapViewportController: React.FC<{
   }, [map, resetTrigger]);
 
   useEffect(() => {
-    if (fitTrigger > 0 && vessels.length > 0) {
-      const bounds = L.latLngBounds(
-        vessels.map((v) => [v.latitude, v.longitude] as [number, number])
-      );
-      map.fitBounds(bounds, { padding: [45, 45], maxZoom: 7 });
+    if (fitTrigger > 0) {
+      if (vessels.length > 0) {
+        const bounds = L.latLngBounds(
+          vessels.map((v) => [v.latitude, v.longitude] as [number, number])
+        );
+        map.fitBounds(bounds, { padding: [45, 45], maxZoom: 7 });
+      } else if (satelliteObservations.length > 0) {
+        const points: [number, number][] = [];
+        for (const obs of satelliteObservations) {
+          if (obs.bbox.length === 4) {
+            points.push([obs.bbox[1], obs.bbox[0]], [obs.bbox[3], obs.bbox[2]]);
+          }
+        }
+        if (points.length > 0) {
+          map.fitBounds(L.latLngBounds(points), { padding: [35, 35], maxZoom: 8 });
+        }
+      }
     }
-  }, [map, fitTrigger, vessels]);
+  }, [map, fitTrigger, vessels, satelliteObservations]);
 
   useEffect(() => {
     if (focusTrigger > 0 && focusVessel) {
@@ -233,6 +283,9 @@ interface MaritimeMapProps {
   vessels: VesselObservation[];
   environmentalAlerts?: EnvironmentalAlert[];
   coverageZones?: DataCoverageZone[];
+  satelliteObservations?: SatelliteObservation[];
+  selectedSatelliteId?: string | null;
+  searchBbox?: [number, number, number, number] | null;
   center?: [number, number];
   zoom?: number;
   heightClass?: string;
@@ -249,12 +302,16 @@ interface MaritimeMapProps {
   onToggleCoverageLayer?: () => void;
   onResetView?: () => void;
   onSelectVessel?: (vessel: VesselObservation) => void;
+  onSelectSatellite?: (obs: SatelliteObservation) => void;
 }
 
 export const MaritimeMap: React.FC<MaritimeMapProps> = ({
   vessels,
   environmentalAlerts = [],
   coverageZones = [],
+  satelliteObservations = [],
+  selectedSatelliteId = null,
+  searchBbox = null,
   center = GLOBAL_MAP_CENTER,
   zoom = GLOBAL_MAP_ZOOM,
   heightClass = "h-[420px]",
@@ -271,6 +328,7 @@ export const MaritimeMap: React.FC<MaritimeMapProps> = ({
   onToggleCoverageLayer,
   onResetView,
   onSelectVessel,
+  onSelectSatellite,
 }) => {
   const [fitTrigger, setFitTrigger] = React.useState(0);
   const [resetTrigger, setResetTrigger] = React.useState(0);
@@ -301,12 +359,12 @@ export const MaritimeMap: React.FC<MaritimeMapProps> = ({
 
             <button
               type="button"
-              disabled={visibleVessels.length === 0}
+              disabled={visibleVessels.length === 0 && satelliteObservations.length === 0}
               onClick={() => setFitTrigger((prev) => prev + 1)}
               className="inline-flex items-center gap-1 rounded border border-[#1d365a] bg-[#0d1f3a] px-2.5 py-1 font-medium text-slate-200 transition hover:border-cyan-500/40 hover:text-cyan-200 disabled:opacity-45"
             >
               <Crosshair className="h-3 w-3 text-teal-400" />
-              Fit Visible Vessels
+              {visibleVessels.length > 0 ? "Fit Visible Vessels" : "Fit Footprints"}
             </button>
           </div>
 
@@ -368,6 +426,7 @@ export const MaritimeMap: React.FC<MaritimeMapProps> = ({
             center={center}
             zoom={zoom}
             vessels={visibleVessels}
+            satelliteObservations={satelliteObservations}
             fitTrigger={fitTrigger}
             resetTrigger={resetTrigger}
             focusVessel={focusVessel}
@@ -378,6 +437,67 @@ export const MaritimeMap: React.FC<MaritimeMapProps> = ({
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
             url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
+
+          {/* Active Satellite Search Bounding Box */}
+          {searchBbox && (
+            <Rectangle
+              bounds={[
+                [searchBbox[1], searchBbox[0]],
+                [searchBbox[3], searchBbox[2]],
+              ]}
+              pathOptions={{
+                color: "#38bdf8",
+                fillColor: "#38bdf8",
+                fillOpacity: 0.04,
+                weight: 1.5,
+                dashArray: "6 4",
+              }}
+            />
+          )}
+
+          {/* Real Sentinel-1 Satellite Footprints (CDSE STAC) */}
+          {satelliteObservations.map((obs) => {
+            const rings = extractSatelliteRings(obs);
+            if (rings.length === 0) return null;
+            const isSelected = selectedSatelliteId === obs.id;
+            return (
+              <Polygon
+                key={obs.id}
+                positions={rings}
+                pathOptions={{
+                  color: isSelected ? "#22d3ee" : "#14b8a6",
+                  fillColor: isSelected ? "#22d3ee" : "#14b8a6",
+                  fillOpacity: isSelected ? 0.24 : 0.09,
+                  weight: isSelected ? 2.5 : 1.5,
+                }}
+                eventHandlers={{
+                  click: () => onSelectSatellite?.(obs),
+                }}
+              >
+                <Popup minWidth={240}>
+                  <div className="space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] font-semibold text-teal-300">
+                        {obs.mission}
+                      </span>
+                      <span className="rounded border border-teal-500/35 bg-teal-950/60 px-1.5 py-0.5 font-mono text-[10px] text-teal-200">
+                        REAL CDSE STAC
+                      </span>
+                    </div>
+                    <div className="break-all font-mono text-[11px] font-medium text-slate-100">
+                      {obs.id}
+                    </div>
+                    <div className="text-[11px] text-slate-300">
+                      Acquired: {obs.acquired_at.replace("T", " ").slice(0, 19)} UTC
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      Mode: {obs.instrument_mode ?? "N/A"} · Level: {obs.processing_level ?? "N/A"}
+                    </div>
+                  </div>
+                </Popup>
+              </Polygon>
+            );
+          })}
 
           {/* Illustrative Data Coverage Layer */}
           {visibleCoverage.map((zone) => {
@@ -538,9 +658,17 @@ export const MaritimeMap: React.FC<MaritimeMapProps> = ({
               <span className="h-2.5 w-2.5 rounded-full bg-orange-400" />
               Env. Sample Flag
             </span>
+            {satelliteObservations.length > 0 && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-3.5 rounded-sm border border-cyan-400 bg-cyan-400/20" />
+                Sentinel-1 Footprint (CDSE)
+              </span>
+            )}
           </div>
           <span className="font-mono text-[10px] text-slate-400">
-            {visibleVessels.length} sample marker{visibleVessels.length === 1 ? "" : "s"} visible
+            {satelliteObservations.length > 0 && visibleVessels.length === 0
+              ? `${satelliteObservations.length} real Sentinel-1 footprint${satelliteObservations.length === 1 ? "" : "s"}`
+              : `${visibleVessels.length} sample marker${visibleVessels.length === 1 ? "" : "s"} visible`}
           </span>
         </div>
 

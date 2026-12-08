@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "leaflet/dist/leaflet.css";
+@import "cesium/Build/Cesium/Widgets/widgets.css";
 
 @layer base {
   :root {
@@ -10,8 +11,11 @@
 
   body {
     font-family: var(--font-sans);
-    background-color: #060d18;
+    background-color: #050c17;
     color: #e2e8f0;
+    background-image:
+      radial-gradient(circle at 18% 0%, rgba(14, 116, 144, 0.08), transparent 45%),
+      radial-gradient(circle at 88% 12%, rgba(20, 184, 166, 0.06), transparent 40%);
   }
 
   code,

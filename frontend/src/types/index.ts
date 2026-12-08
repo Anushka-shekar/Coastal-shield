@@ -254,3 +254,74 @@ export interface GeocodedLocation {
   zoom: number;
   source: "Curated Maritime Gazetteer" | "OpenStreetMap Nominatim";
 }
+
+export interface SatelliteAssetInfo {
+  key: string;
+  title: string;
+  media_type: string | null;
+  roles: string[];
+  href: string;
+  requires_auth: boolean;
+  access_note: string;
+}
+
+export interface SatelliteGeometry {
+  type: string;
+  coordinates: unknown;
+}
+
+export interface SatelliteObservation {
+  id: string;
+  collection: string;
+  mission: string;
+  platform: string;
+  constellation: string;
+  product_type: string | null;
+  processing_level: string | null;
+  instrument_mode: string | null;
+  polarizations: string[];
+  orbit_state: string | null;
+  relative_orbit: number | null;
+  acquired_at: string;
+  start_datetime: string | null;
+  end_datetime: string | null;
+  bbox: number[];
+  geometry: SatelliteGeometry | null;
+  preview_available: boolean;
+  preview_url: string | null;
+  source_thumbnail_url: string | null;
+  preview_attribution: string;
+  assets: SatelliteAssetInfo[];
+  data_source: string;
+  attribution: string;
+  analysis_status: string;
+}
+
+export interface SatelliteSearchResponse {
+  source: string;
+  collection: string;
+  is_live_catalogue: boolean;
+  query: {
+    bbox: number[];
+    start_date: string | null;
+    end_date: string | null;
+    limit: number;
+  };
+  total_returned: number;
+  observations: SatelliteObservation[];
+  auth_note: string;
+}
+
+export interface SatelliteHealthResponse {
+  status: string;
+  provider: string;
+  stac_base_url: string;
+  collection: string;
+  collection_title: string | null;
+  reachable: boolean;
+  latency_ms: number | null;
+  temporal_extent: Array<string | null>;
+  oauth_credentials_configured: boolean;
+  authentication_requirements: Record<string, string>;
+  error_detail: string | null;
+}

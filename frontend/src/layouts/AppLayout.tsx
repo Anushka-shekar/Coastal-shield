@@ -10,6 +10,7 @@ import {
   FolderSearch,
   LayoutDashboard,
   Menu,
+  Satellite,
   Search,
   Settings,
   Ship,
@@ -31,6 +32,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", to: "/", icon: LayoutDashboard },
   { label: "Coastal Monitoring", to: "/coastal-monitoring", icon: Compass },
+  { label: "Satellite Intelligence", to: "/satellite", icon: Satellite },
   { label: "Vessel Intelligence", to: "/vessel-intelligence", icon: Ship },
   { label: "Investigation Center", to: "/investigations", icon: FolderSearch },
   { label: "Environmental Monitoring", to: "/environmental", icon: Waves },
@@ -152,7 +154,7 @@ export const AppLayout: React.FC = () => {
           {!sidebarCollapsed ? (
             <div className="rounded-md border border-[#1a3050] bg-[#0a172b] p-2.5 text-[11px]">
               <div className="flex items-center justify-between">
-                <span className="font-medium text-slate-300">Phase 1 Status</span>
+                <span className="font-medium text-slate-300">System Status</span>
                 <span
                   className={`inline-flex items-center gap-1 font-mono text-[10px] ${
                     apiConnected ? "text-teal-300" : "text-rose-300"
@@ -167,7 +169,7 @@ export const AppLayout: React.FC = () => {
                 </span>
               </div>
               <p className="mt-1 text-slate-400">
-                Sample data mode active. Live feeds disabled.
+                CDSE STAC live · Vessels &amp; cases sample
               </p>
             </div>
           ) : (

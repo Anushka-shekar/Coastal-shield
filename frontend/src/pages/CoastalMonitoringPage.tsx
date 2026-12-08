@@ -12,8 +12,8 @@ import {
   GLOBAL_MAP_CENTER,
   GLOBAL_MAP_ZOOM,
   MAP_REGIONS,
-  MaritimeMap,
 } from "../components/MaritimeMap";
+import { GeospatialViewport } from "../components/GeospatialViewport";
 import { SampleDataBadge, SampleDataBanner } from "../components/SampleDataBanner";
 import { ErrorPanel, LoadingPanel } from "../components/StatePanel";
 import { StatusBadge } from "../components/StatusBadge";
@@ -275,10 +275,11 @@ export const CoastalMonitoringPage: React.FC = () => {
         <ErrorPanel error={vesselsQuery.error} onRetry={vesselsQuery.refetch} />
       ) : (
         <div className="space-y-4">
-          {/* Interactive Map + Detailed Vessel Panel */}
+          {/* Interactive Map (2D / 3D Earth) + Detailed Vessel Panel */}
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
             <div className="xl:col-span-8">
-              <MaritimeMap
+              <GeospatialViewport
+                title="Global Geospatial Viewport (2D Leaflet / 3D CesiumJS Earth)"
                 vessels={vessels}
                 environmentalAlerts={alerts}
                 coverageZones={coverageZones}

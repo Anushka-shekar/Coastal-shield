@@ -23,8 +23,8 @@ import {
   GLOBAL_MAP_CENTER,
   GLOBAL_MAP_ZOOM,
   MAP_REGIONS,
-  MaritimeMap,
 } from "../components/MaritimeMap";
+import { GeospatialViewport } from "../components/GeospatialViewport";
 import { SampleDataBadge, SampleDataBanner } from "../components/SampleDataBanner";
 import { StatCard } from "../components/StatCard";
 import { ErrorPanel, LoadingPanel } from "../components/StatePanel";
@@ -143,7 +143,7 @@ export const DashboardPage: React.FC = () => {
 
       {/* 4 Statistics Cards */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {stats.map((stat) => {
+        {stats.map((stat, idx) => {
           const Icon =
             STAT_ICON_MAP[stat.key as keyof typeof STAT_ICON_MAP] ?? Activity;
           return (
@@ -155,12 +155,13 @@ export const DashboardPage: React.FC = () => {
               tone={stat.status_tone}
               icon={Icon}
               dataLabel={stat.data_label}
+              index={idx}
             />
           );
         })}
       </section>
 
-      {/* Main grid: Global Map + Maritime Activity Chart */}
+      {/* Main grid: Global Map (2D / 3D) + Maritime Activity Chart */}
       <section className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         <div className="xl:col-span-7 space-y-2.5">
           <div className="flex items-center justify-between">
@@ -178,7 +179,7 @@ export const DashboardPage: React.FC = () => {
               <ArrowUpRight className="h-3.5 w-3.5" />
             </Link>
           </div>
-          <MaritimeMap
+          <GeospatialViewport
             vessels={mapVessels}
             environmentalAlerts={mapAlerts}
             coverageZones={mapCoverage}

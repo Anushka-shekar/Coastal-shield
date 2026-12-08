@@ -7,6 +7,7 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { EnvironmentalMonitoringPage } from "./pages/EnvironmentalMonitoringPage";
 import { InvestigationCenterPage } from "./pages/InvestigationCenterPage";
 import { ReportsPage } from "./pages/ReportsPage";
+import { SatelliteIntelligencePage } from "./pages/SatelliteIntelligencePage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { VesselIntelligencePage } from "./pages/VesselIntelligencePage";
 
@@ -17,6 +18,7 @@ export const App: React.FC = () => {
         <Route element={<AppLayout />}>
           <Route path="/" element={<DashboardPage />} />
           <Route path="/coastal-monitoring" element={<CoastalMonitoringPage />} />
+          <Route path="/satellite" element={<SatelliteIntelligencePage />} />
           <Route path="/vessel-intelligence" element={<VesselIntelligencePage />} />
           <Route path="/investigations" element={<InvestigationCenterPage />} />
           <Route path="/environmental" element={<EnvironmentalMonitoringPage />} />

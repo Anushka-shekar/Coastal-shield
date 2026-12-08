@@ -5,6 +5,9 @@ import type {
   HealthResponse,
   InvestigationListResponse,
   ReportListResponse,
+  SatelliteHealthResponse,
+  SatelliteObservation,
+  SatelliteSearchResponse,
   SettingsOverviewResponse,
   VesselListResponse,
 } from "../types";
@@ -22,7 +25,16 @@ async function fetchJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   });
 
   if (!response.ok) {
-    throw new Error(`API request failed (${response.status} ${response.statusText})`);
+    let detail = `${response.status} ${response.statusText}`;
+    try {
+      const body = (await response.json()) as { detail?: string };
+      if (body?.detail) {
+        detail = body.detail;
+      }
+    } catch {
+      // Ignore non-JSON error bodies
+    }
+    throw new Error(detail);
   }
 
   return (await response.json()) as T;
@@ -129,4 +141,44 @@ export const apiClient = {
 
   getSettingsOverview: (signal?: AbortSignal) =>
     fetchJson<SettingsOverviewResponse>("/settings/overview", signal),
+
+  getSatelliteHealth: (signal?: AbortSignal) =>
+    fetchJson<SatelliteHealthResponse>("/satellite/health", signal),
+
+  searchSatelliteObservations: (
+    params: {
+      west: number;
+      south: number;
+      east: number;
+      north: number;
+      startDate?: string;
+      endDate?: string;
+      limit?: number;
+    },
+    signal?: AbortSignal
+  ) => {
+    const query = new URLSearchParams({
+      west: String(params.west),
+      south: String(params.south),
+      east: String(params.east),
+      north: String(params.north),
+      limit: String(params.limit ?? 12),
+    });
+    if (params.startDate?.trim()) {
+      query.set("start_date", params.startDate.trim());
+    }
+    if (params.endDate?.trim()) {
+      query.set("end_date", params.endDate.trim());
+    }
+    return fetchJson<SatelliteSearchResponse>(
+      `/satellite/search?${query.toString()}`,
+      signal
+    );
+  },
+
+  getSatelliteObservation: (observationId: string, signal?: AbortSignal) =>
+    fetchJson<SatelliteObservation>(
+      `/satellite/observations/${encodeURIComponent(observationId)}`,
+      signal
+    ),
 };

@@ -34,7 +34,7 @@ export const AppLogo: React.FC<AppLogoProps> = ({ collapsed = false }) => {
             </span>
           </div>
           <p className="truncate text-[11px] text-slate-400">
-            Global Maritime · Phase 2
+            Global Command · Phase 3
           </p>
         </div>
       )}

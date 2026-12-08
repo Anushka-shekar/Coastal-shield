@@ -8,6 +8,7 @@ from app.api.routes import (
     health,
     investigations,
     reports,
+    satellite,
     vessels,
 )
 from app.core.config import get_settings
@@ -40,13 +41,14 @@ def create_app() -> FastAPI:
     application.include_router(investigations.router, prefix=prefix)
     application.include_router(environment.router, prefix=prefix)
     application.include_router(coverage.router, prefix=prefix)
+    application.include_router(satellite.router, prefix=prefix)
     application.include_router(reports.router, prefix=prefix)
 
     @application.get("/")
     def root() -> dict[str, str]:
         return {
             "service": settings.app_name,
-            "phase": "Phase 2 - Interactive Global Coastal Intelligence",
+            "phase": "Phase 3, Step 1 - Real CDSE Sentinel-1 Integration",
             "docs": "/docs",
             "health": f"{prefix}/health",
         }

@@ -9,7 +9,7 @@ class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
 
     app_name: str = "CoastalShield AI API"
-    app_version: str = "0.1.0-phase1"
+    app_version: str = "0.3.0-phase3-step1"
     environment: str = "development"
     api_prefix: str = "/api"
     host: str = "127.0.0.1"
@@ -22,9 +22,21 @@ class Settings(BaseSettings):
 
     database_url: str = ""
     data_mode: str = "SAMPLE_DATA"
-    satellite_ingestion_enabled: bool = False
+    satellite_ingestion_enabled: bool = True
     ais_stream_enabled: bool = False
     ai_agents_enabled: bool = False
+
+    # Copernicus Data Space Ecosystem (CDSE) STAC API configuration
+    cdse_stac_base_url: str = "https://stac.dataspace.copernicus.eu/v1"
+    cdse_stac_collection: str = "sentinel-1-grd"
+    cdse_request_timeout_seconds: float = 20.0
+    cdse_token_url: str = (
+        "https://identity.dataspace.copernicus.eu/auth/realms/CDSE/protocol/openid-connect/token"
+    )
+    cdse_client_id: str = "cdse-public"
+    cdse_client_secret: str = ""
+    cdse_username: str = ""
+    cdse_password: str = ""
 
     model_config = SettingsConfigDict(
         env_file=".env",
