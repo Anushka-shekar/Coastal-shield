@@ -116,6 +116,7 @@ class SarProcessingJob(BaseModel):
     stages: list[PipelineStageStatus]
     created_at: str
     updated_at: str
+    scene_acquired_at: Optional[str] = None
     completed_at: Optional[str] = None
     failure_reason: Optional[FailureReason] = None
     error_message: Optional[str] = None

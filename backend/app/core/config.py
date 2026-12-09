@@ -55,6 +55,16 @@ class Settings(BaseSettings):
         "https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-grd"
     )
 
+    # Phase 5 AIS integration & SAR-AIS correlation configuration
+    ais_default_provider: str = "aisstream"
+    aisstream_api_key: str = ""
+    aisstream_ws_url: str = "wss://stream.aisstream.io/v0/stream"
+    aisstream_sample_seconds: float = 8.0
+    digitraffic_ais_base_url: str = "https://meri.digitraffic.fi/api/ais/v1"
+    digitraffic_user_agent: str = "CoastalShieldAI/0.5 (maritime-research)"
+    ais_default_max_distance_km: float = 5.0
+    ais_default_max_time_diff_minutes: float = 90.0
+
     model_config = SettingsConfigDict(
         env_file=(str(Path(__file__).resolve().parents[2] / ".env"), ".env"),
         env_file_encoding="utf-8",

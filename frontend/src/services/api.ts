@@ -1,4 +1,12 @@
 import type {
+  AisBatchListResponse,
+  AisFetchRequest,
+  AisFetchResponse,
+  AisProvidersResponse,
+  AisVesselReport,
+  CorrelationHistoryResponse,
+  CorrelationRequest,
+  CorrelationResult,
   CoverageListResponse,
   DashboardSummaryResponse,
   EnvironmentAlertsResponse,
@@ -228,6 +236,74 @@ export const apiClient = {
   getSarJobGeojson: (jobId: string, signal?: AbortSignal) =>
     fetchJson<Record<string, unknown>>(
       `/satellite/jobs/${encodeURIComponent(jobId)}/geojson`,
+      signal
+    ),
+
+  // Phase 5 AIS & SAR-AIS Correlation
+  getAisProviders: (signal?: AbortSignal) =>
+    fetchJson<AisProvidersResponse>("/ais/providers", signal),
+
+  fetchAisData: async (payload: AisFetchRequest): Promise<AisFetchResponse> => {
+    const response = await fetch(`${API_BASE_URL}/ais/fetch`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) {
+      let detail = `${response.status} ${response.statusText}`;
+      try {
+        const body = (await response.json()) as { detail?: string };
+        if (body?.detail) detail = body.detail;
+      } catch {
+        // Ignore parse failure
+      }
+      throw new Error(detail);
+    }
+    return (await response.json()) as AisFetchResponse;
+  },
+
+  listAisBatches: (signal?: AbortSignal) =>
+    fetchJson<AisBatchListResponse>("/ais/batches", signal),
+
+  listAisVessels: (params?: { batchId?: string; search?: string }, signal?: AbortSignal) => {
+    const query = new URLSearchParams();
+    if (params?.batchId) query.set("batch_id", params.batchId);
+    if (params?.search?.trim()) query.set("search", params.search.trim());
+    const qs = query.toString();
+    return fetchJson<AisVesselReport[]>(`/ais/vessels${qs ? `?${qs}` : ""}`, signal);
+  },
+
+  correlateSarAndAis: async (payload: CorrelationRequest): Promise<CorrelationResult> => {
+    const response = await fetch(`${API_BASE_URL}/ais/correlate`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) {
+      let detail = `${response.status} ${response.statusText}`;
+      try {
+        const body = (await response.json()) as { detail?: string };
+        if (body?.detail) detail = body.detail;
+      } catch {
+        // Ignore parse failure
+      }
+      throw new Error(detail);
+    }
+    return (await response.json()) as CorrelationResult;
+  },
+
+  getCorrelationHistory: (signal?: AbortSignal) =>
+    fetchJson<CorrelationHistoryResponse>("/ais/correlations", signal),
+
+  getCorrelationResult: (correlationId: string, signal?: AbortSignal) =>
+    fetchJson<CorrelationResult>(
+      `/ais/correlations/${encodeURIComponent(correlationId)}`,
       signal
     ),
 };

@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import (
+    ais,
     coverage,
     dashboard,
     environment,
@@ -42,6 +43,7 @@ def create_app() -> FastAPI:
     application.include_router(environment.router, prefix=prefix)
     application.include_router(coverage.router, prefix=prefix)
     application.include_router(satellite.router, prefix=prefix)
+    application.include_router(ais.router, prefix=prefix)
     application.include_router(reports.router, prefix=prefix)
 
     @application.get("/")

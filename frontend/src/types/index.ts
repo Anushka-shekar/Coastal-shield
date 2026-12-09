@@ -436,3 +436,170 @@ export interface SarDetectionsResponse {
   detections: RadarTargetCandidate[];
   notice: string;
 }
+
+export type AisProviderId = "aisstream" | "digitraffic";
+export type CorrelationStatus =
+  | "MATCHED"
+  | "UNMATCHED"
+  | "AMBIGUOUS"
+  | "INSUFFICIENT_DATA";
+
+export interface AisProviderStatus {
+  provider_id: string;
+  name: string;
+  configured: boolean;
+  requires_api_key: boolean;
+  status: "ready" | "provider_not_configured";
+  coverage: string;
+  temporal_mode: string;
+  limitations: string[];
+  env_vars_required: string[];
+}
+
+export interface AisProvidersResponse {
+  default_provider: string;
+  providers: AisProviderStatus[];
+}
+
+export interface AisVesselReport {
+  mmsi: string;
+  vessel_name: string | null;
+  vessel_type: string | null;
+  imo: string | null;
+  call_sign: string | null;
+  latitude: number;
+  longitude: number;
+  speed_knots: number | null;
+  course_deg: number | null;
+  heading_deg: number | null;
+  nav_status: string | null;
+  ais_timestamp: string;
+  provider: string;
+  retrieved_at: string;
+  duplicate_count: number;
+}
+
+export interface AisFetchRequest {
+  provider: AisProviderId;
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+  start_time?: string;
+  end_time?: string;
+  sample_seconds?: number;
+}
+
+export interface AisFetchResponse {
+  batch_id: string;
+  provider: string;
+  provider_name: string;
+  status: "ok" | "provider_not_configured" | "error";
+  bbox: number[];
+  start_time: string | null;
+  end_time: string | null;
+  retrieved_at: string;
+  total_raw_reports: number;
+  deduplicated_vessels: number;
+  vessels: AisVesselReport[];
+  error_detail: string | null;
+  limitations_note: string;
+}
+
+export interface AisBatchListResponse {
+  batches: AisFetchResponse[];
+  total: number;
+}
+
+export interface CandidateAisMatch {
+  mmsi: string;
+  vessel_name: string | null;
+  vessel_type: string | null;
+  ais_latitude: number;
+  ais_longitude: number;
+  projected_latitude: number | null;
+  projected_longitude: number | null;
+  ais_timestamp: string;
+  raw_distance_km: number;
+  projected_distance_km: number | null;
+  effective_distance_km: number;
+  time_diff_minutes: number;
+  estimated_movement_km: number | null;
+  speed_knots: number | null;
+  course_deg: number | null;
+  spatial_score: number;
+  temporal_score: number;
+  combined_score: number;
+}
+
+export interface CorrelatedSarTarget {
+  detection_id: string;
+  scene_id: string;
+  sar_latitude: number;
+  sar_longitude: number;
+  sar_acquired_at: string;
+  peak_backscatter_db: number;
+  snr_sigma: number;
+  estimated_area_m2: number;
+  status: CorrelationStatus;
+  matched_mmsi: string | null;
+  matched_vessel_name: string | null;
+  matched_vessel_type: string | null;
+  distance_km: number | null;
+  projected_distance_km: number | null;
+  time_diff_minutes: number | null;
+  estimated_movement_km: number | null;
+  confidence_score: number | null;
+  explanation: string;
+  candidate_matches: CandidateAisMatch[];
+  limitation_note: string;
+}
+
+export interface CorrelationRequest {
+  sar_job_id: string;
+  provider: AisProviderId;
+  ais_batch_id?: string | null;
+  max_distance_km?: number;
+  max_time_diff_minutes?: number;
+  ambiguous_score_gap?: number;
+  use_dead_reckoning?: boolean;
+  bbox_padding_deg?: number;
+}
+
+export interface CorrelationSummary {
+  total_sar_detections: number;
+  matched: number;
+  unmatched: number;
+  ambiguous: number;
+  insufficient_data: number;
+  total_ais_vessels_considered: number;
+  ais_vessels_within_time_window: number;
+}
+
+export interface CorrelationResult {
+  correlation_id: string;
+  sar_job_id: string;
+  scene_id: string;
+  scene_acquired_at: string;
+  scene_bbox: number[];
+  ais_batch_id: string | null;
+  ais_provider: string;
+  created_at: string;
+  parameters: {
+    max_distance_km: number;
+    max_time_diff_minutes: number;
+    ambiguous_score_gap: number;
+    use_dead_reckoning: boolean;
+    bbox_padding_deg: number;
+  };
+  scoring_formula: string;
+  summary: CorrelationSummary;
+  targets: CorrelatedSarTarget[];
+  ais_vessels: AisVesselReport[];
+  limitations: string[];
+}
+
+export interface CorrelationHistoryResponse {
+  correlations: CorrelationResult[];
+  total: number;
+}

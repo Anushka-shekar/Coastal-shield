@@ -1,6 +1,8 @@
 import React, { Suspense, lazy, useState } from "react";
 import { Globe, Map as MapIcon } from "lucide-react";
 import type {
+  AisVesselReport,
+  CorrelatedSarTarget,
   DataCoverageZone,
   EnvironmentalAlert,
   GeocodedLocation,
@@ -23,9 +25,13 @@ interface GeospatialViewportProps {
   coverageZones?: DataCoverageZone[];
   satelliteObservations?: SatelliteObservation[];
   radarTargets?: RadarTargetCandidate[];
+  aisVessels?: AisVesselReport[];
+  correlatedTargets?: CorrelatedSarTarget[];
   selectedVesselId?: string | null;
   selectedSatelliteId?: string | null;
   selectedTargetId?: string | null;
+  selectedAisMmsi?: string | null;
+  selectedCorrelatedId?: string | null;
   searchBbox?: [number, number, number, number] | null;
   focusVessel?: VesselObservation | null;
   focusTrigger?: number;
@@ -44,6 +50,8 @@ interface GeospatialViewportProps {
   onSelectVessel?: (vessel: VesselObservation) => void;
   onSelectSatellite?: (obs: SatelliteObservation) => void;
   onSelectTarget?: (target: RadarTargetCandidate) => void;
+  onSelectAisVessel?: (vessel: AisVesselReport) => void;
+  onSelectCorrelatedTarget?: (target: CorrelatedSarTarget) => void;
   title?: string;
 }
 
@@ -53,9 +61,13 @@ export const GeospatialViewport: React.FC<GeospatialViewportProps> = ({
   coverageZones = [],
   satelliteObservations = [],
   radarTargets = [],
+  aisVessels = [],
+  correlatedTargets = [],
   selectedVesselId = null,
   selectedSatelliteId = null,
   selectedTargetId = null,
+  selectedAisMmsi = null,
+  selectedCorrelatedId = null,
   searchBbox = null,
   focusVessel = null,
   focusTrigger = 0,
@@ -74,6 +86,8 @@ export const GeospatialViewport: React.FC<GeospatialViewportProps> = ({
   onSelectVessel,
   onSelectSatellite,
   onSelectTarget,
+  onSelectAisVessel,
+  onSelectCorrelatedTarget,
   title,
 }) => {
   const [mode, setMode] = useState<GeospatialMode>(defaultMode);
@@ -126,8 +140,12 @@ export const GeospatialViewport: React.FC<GeospatialViewportProps> = ({
           coverageZones={coverageZones}
           satelliteObservations={satelliteObservations}
           radarTargets={radarTargets}
+          aisVessels={aisVessels}
+          correlatedTargets={correlatedTargets}
           selectedSatelliteId={selectedSatelliteId}
           selectedTargetId={selectedTargetId}
+          selectedAisMmsi={selectedAisMmsi}
+          selectedCorrelatedId={selectedCorrelatedId}
           searchBbox={searchBbox}
           center={center}
           zoom={zoom}
@@ -146,6 +164,8 @@ export const GeospatialViewport: React.FC<GeospatialViewportProps> = ({
           onSelectVessel={onSelectVessel}
           onSelectSatellite={onSelectSatellite}
           onSelectTarget={onSelectTarget}
+          onSelectAisVessel={onSelectAisVessel}
+          onSelectCorrelatedTarget={onSelectCorrelatedTarget}
         />
       ) : (
         <Suspense
@@ -156,9 +176,13 @@ export const GeospatialViewport: React.FC<GeospatialViewportProps> = ({
             environmentalAlerts={environmentalAlerts}
             satelliteObservations={satelliteObservations}
             radarTargets={radarTargets}
+            aisVessels={aisVessels}
+            correlatedTargets={correlatedTargets}
             selectedVesselId={selectedVesselId}
             selectedSatelliteId={selectedSatelliteId}
             selectedTargetId={selectedTargetId}
+            selectedAisMmsi={selectedAisMmsi}
+            selectedCorrelatedId={selectedCorrelatedId}
             center={center}
             zoom={zoom}
             heightClass={heightClass}
@@ -171,6 +195,8 @@ export const GeospatialViewport: React.FC<GeospatialViewportProps> = ({
             onSelectVessel={onSelectVessel}
             onSelectSatellite={onSelectSatellite}
             onSelectTarget={onSelectTarget}
+            onSelectAisVessel={onSelectAisVessel}
+            onSelectCorrelatedTarget={onSelectCorrelatedTarget}
             onSwitchTo2D={() => setMode("2d")}
           />
         </Suspense>

@@ -2,6 +2,9 @@ import React, { useEffect, useRef, useState } from "react";
 import * as Cesium from "cesium";
 import { AlertTriangle, Compass, Crosshair, Globe, Info } from "lucide-react";
 import type {
+  AisVesselReport,
+  CorrelatedSarTarget,
+  CorrelationStatus,
   EnvironmentalAlert,
   GeocodedLocation,
   RadarTargetCandidate,
@@ -9,6 +12,13 @@ import type {
   VesselObservation,
   VesselStatus,
 } from "../types";
+
+const CORR_HEX_MAP: Record<CorrelationStatus, string> = {
+  MATCHED: "#10b981",
+  UNMATCHED: "#f43f5e",
+  AMBIGUOUS: "#f59e0b",
+  INSUFFICIENT_DATA: "#94a3b8",
+};
 
 interface OceanRegionBoundary {
   id: string;
@@ -32,9 +42,13 @@ interface Globe3DProps {
   environmentalAlerts?: EnvironmentalAlert[];
   satelliteObservations?: SatelliteObservation[];
   radarTargets?: RadarTargetCandidate[];
+  aisVessels?: AisVesselReport[];
+  correlatedTargets?: CorrelatedSarTarget[];
   selectedVesselId?: string | null;
   selectedSatelliteId?: string | null;
   selectedTargetId?: string | null;
+  selectedAisMmsi?: string | null;
+  selectedCorrelatedId?: string | null;
   center?: [number, number];
   zoom?: number;
   heightClass?: string;
@@ -47,6 +61,8 @@ interface Globe3DProps {
   onSelectVessel?: (vessel: VesselObservation) => void;
   onSelectSatellite?: (obs: SatelliteObservation) => void;
   onSelectTarget?: (target: RadarTargetCandidate) => void;
+  onSelectAisVessel?: (vessel: AisVesselReport) => void;
+  onSelectCorrelatedTarget?: (target: CorrelatedSarTarget) => void;
   onSwitchTo2D?: () => void;
 }
 
@@ -95,9 +111,13 @@ export const Globe3D: React.FC<Globe3DProps> = ({
   environmentalAlerts = [],
   satelliteObservations = [],
   radarTargets = [],
+  aisVessels = [],
+  correlatedTargets = [],
   selectedVesselId = null,
   selectedSatelliteId = null,
   selectedTargetId = null,
+  selectedAisMmsi = null,
+  selectedCorrelatedId = null,
   center = [18, 12],
   zoom = 2,
   heightClass = "h-[460px]",
@@ -110,6 +130,8 @@ export const Globe3D: React.FC<Globe3DProps> = ({
   onSelectVessel,
   onSelectSatellite,
   onSelectTarget,
+  onSelectAisVessel,
+  onSelectCorrelatedTarget,
   onSwitchTo2D,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -117,9 +139,13 @@ export const Globe3D: React.FC<Globe3DProps> = ({
   const vesselLookupRef = useRef<Map<string, VesselObservation>>(new Map());
   const satLookupRef = useRef<Map<string, SatelliteObservation>>(new Map());
   const targetLookupRef = useRef<Map<string, RadarTargetCandidate>>(new Map());
+  const aisLookupRef = useRef<Map<string, AisVesselReport>>(new Map());
+  const corrLookupRef = useRef<Map<string, CorrelatedSarTarget>>(new Map());
   const onSelectVesselRef = useRef(onSelectVessel);
   const onSelectSatelliteRef = useRef(onSelectSatellite);
   const onSelectTargetRef = useRef(onSelectTarget);
+  const onSelectAisRef = useRef(onSelectAisVessel);
+  const onSelectCorrRef = useRef(onSelectCorrelatedTarget);
 
   const [webglError, setWebglError] = useState<string | null>(null);
   const [viewerReady, setViewerReady] = useState(false);
@@ -128,6 +154,8 @@ export const Globe3D: React.FC<Globe3DProps> = ({
   onSelectVesselRef.current = onSelectVessel;
   onSelectSatelliteRef.current = onSelectSatellite;
   onSelectTargetRef.current = onSelectTarget;
+  onSelectAisRef.current = onSelectAisVessel;
+  onSelectCorrRef.current = onSelectCorrelatedTarget;
 
   // Initialize Cesium Viewer once without requiring a Cesium Ion token
   useEffect(() => {
@@ -196,6 +224,14 @@ export const Globe3D: React.FC<Globe3DProps> = ({
               const tId = entityId.replace("target:", "");
               const target = targetLookupRef.current.get(tId);
               if (target) onSelectTargetRef.current?.(target);
+            } else if (entityId.startsWith("ais:")) {
+              const mmsi = entityId.replace("ais:", "");
+              const ais = aisLookupRef.current.get(mmsi);
+              if (ais) onSelectAisRef.current?.(ais);
+            } else if (entityId.startsWith("corr:")) {
+              const cId = entityId.replace("corr:", "");
+              const corr = corrLookupRef.current.get(cId);
+              if (corr) onSelectCorrRef.current?.(corr);
             }
           }
         },
@@ -261,6 +297,8 @@ export const Globe3D: React.FC<Globe3DProps> = ({
     vesselLookupRef.current.clear();
     satLookupRef.current.clear();
     targetLookupRef.current.clear();
+    aisLookupRef.current.clear();
+    corrLookupRef.current.clear();
 
     // Maritime Region & Ocean Boundaries
     if (showOceanBoundaries) {
@@ -411,6 +449,76 @@ export const Globe3D: React.FC<Globe3DProps> = ({
       });
     }
 
+    // Live AIS Vessel Broadcasts (sky-blue circles)
+    for (const v of aisVessels) {
+      aisLookupRef.current.set(v.mmsi, v);
+      const isSel = selectedAisMmsi === v.mmsi;
+      viewer.entities.add({
+        id: `ais:${v.mmsi}`,
+        position: Cesium.Cartesian3.fromDegrees(v.longitude, v.latitude),
+        point: {
+          pixelSize: isSel ? 12 : 8,
+          color: Cesium.Color.fromCssColorString("#0ea5e9"),
+          outlineColor: Cesium.Color.fromCssColorString(isSel ? "#ffffff" : "#bae6fd"),
+          outlineWidth: isSel ? 2.5 : 1.3,
+        },
+        label: {
+          text: `AIS · ${v.vessel_name ?? v.mmsi}`,
+          font: "10px Inter, sans-serif",
+          fillColor: Cesium.Color.fromCssColorString("#bae6fd"),
+          showBackground: true,
+          backgroundColor: Cesium.Color.fromCssColorString("#071528").withAlpha(0.8),
+          pixelOffset: new Cesium.Cartesian2(0, -14),
+          distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 2_500_000),
+        },
+      });
+    }
+
+    // Correlated SAR Targets + Match Link Polylines
+    for (const ct of correlatedTargets) {
+      corrLookupRef.current.set(ct.detection_id, ct);
+      const isSel = selectedCorrelatedId === ct.detection_id;
+      const colorHex = CORR_HEX_MAP[ct.status] ?? "#facc15";
+      const top = ct.candidate_matches[0];
+      if (top && (ct.status === "MATCHED" || ct.status === "AMBIGUOUS")) {
+        viewer.entities.add({
+          id: `corrlink:${ct.detection_id}`,
+          polyline: {
+            positions: Cesium.Cartesian3.fromDegreesArray([
+              ct.sar_longitude,
+              ct.sar_latitude,
+              top.ais_longitude,
+              top.ais_latitude,
+            ]),
+            width: 1.8,
+            material: new Cesium.PolylineDashMaterialProperty({
+              color: Cesium.Color.fromCssColorString(colorHex).withAlpha(0.85),
+              dashLength: 10,
+            }),
+          },
+        });
+      }
+      viewer.entities.add({
+        id: `corr:${ct.detection_id}`,
+        position: Cesium.Cartesian3.fromDegrees(ct.sar_longitude, ct.sar_latitude),
+        point: {
+          pixelSize: isSel ? 13 : 9,
+          color: Cesium.Color.fromCssColorString(colorHex),
+          outlineColor: Cesium.Color.fromCssColorString(isSel ? "#ffffff" : "#060d18"),
+          outlineWidth: isSel ? 2.5 : 1.5,
+        },
+        label: {
+          text: `${ct.detection_id} · ${ct.status}`,
+          font: "10px JetBrains Mono, monospace",
+          fillColor: Cesium.Color.fromCssColorString(colorHex),
+          showBackground: true,
+          backgroundColor: Cesium.Color.fromCssColorString("#071528").withAlpha(0.82),
+          pixelOffset: new Cesium.Cartesian2(0, 14),
+          distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 3_000_000),
+        },
+      });
+    }
+
     // Searched location pin
     if (searchedLocation) {
       viewer.entities.add({
@@ -440,9 +548,13 @@ export const Globe3D: React.FC<Globe3DProps> = ({
     environmentalAlerts,
     satelliteObservations,
     radarTargets,
+    aisVessels,
+    correlatedTargets,
     selectedVesselId,
     selectedSatelliteId,
     selectedTargetId,
+    selectedAisMmsi,
+    selectedCorrelatedId,
     searchedLocation,
     showVessels,
     showEnvFlags,

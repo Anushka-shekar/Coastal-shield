@@ -100,6 +100,7 @@ async def run_sar_processing_job(job_id: str, request: SarProcessingRequest) -> 
             progress=12,
         )
         observation = await get_sentinel1_observation(request.scene_id)
+        job.scene_acquired_at = observation.acquired_at
         _update_stage(
             job,
             "catalogue_search",

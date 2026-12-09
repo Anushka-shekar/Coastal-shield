@@ -4,6 +4,7 @@ import {
   MapContainer,
   Marker,
   Polygon,
+  Polyline,
   Popup,
   Rectangle,
   TileLayer,
@@ -11,6 +12,9 @@ import {
 } from "react-leaflet";
 import { Crosshair, Globe, Layers } from "lucide-react";
 import type {
+  AisVesselReport,
+  CorrelatedSarTarget,
+  CorrelationStatus,
   CoverageCategory,
   DataCoverageZone,
   EnvironmentalAlert,
@@ -175,6 +179,53 @@ function createRadarTargetIcon(selected: boolean): L.DivIcon {
   });
 }
 
+const CORRELATION_HEX: Record<CorrelationStatus, string> = {
+  MATCHED: "#10b981",
+  UNMATCHED: "#f43f5e",
+  AMBIGUOUS: "#f59e0b",
+  INSUFFICIENT_DATA: "#94a3b8",
+};
+
+function createAisVesselIcon(courseDeg: number | null, selected: boolean): L.DivIcon {
+  const rot = typeof courseDeg === "number" ? courseDeg : 0;
+  const ring = selected
+    ? `<circle cx="14" cy="14" r="13" fill="none" stroke="#ffffff" stroke-width="1.5" />`
+    : "";
+  return L.divIcon({
+    className: "coastal-marker-icon",
+    iconSize: [28, 28],
+    iconAnchor: [14, 14],
+    popupAnchor: [0, -13],
+    html: `<svg width="28" height="28" viewBox="0 0 28 28" xmlns="http://www.w3.org/2000/svg">
+      ${ring}
+      <g transform="rotate(${rot} 14 14)">
+        <polygon points="14,3 22,23 14,18 6,23" fill="#0ea5e9" fill-opacity="0.92" stroke="#bae6fd" stroke-width="1.3" />
+      </g>
+    </svg>`,
+  });
+}
+
+function createCorrelatedTargetIcon(
+  status: CorrelationStatus,
+  selected: boolean
+): L.DivIcon {
+  const color = CORRELATION_HEX[status] ?? "#facc15";
+  const ring = selected
+    ? `<circle cx="15" cy="15" r="13.5" fill="none" stroke="#ffffff" stroke-width="1.6" />`
+    : "";
+  return L.divIcon({
+    className: "coastal-marker-icon",
+    iconSize: [30, 30],
+    iconAnchor: [15, 15],
+    popupAnchor: [0, -14],
+    html: `<svg width="30" height="30" viewBox="0 0 30 30" xmlns="http://www.w3.org/2000/svg">
+      ${ring}
+      <polygon points="15,4 26,15 15,26 4,15" fill="${color}33" stroke="${color}" stroke-width="2" />
+      <circle cx="15" cy="15" r="3.5" fill="${color}" stroke="#060d18" stroke-width="1.1" />
+    </svg>`,
+  });
+}
+
 function createLocationPinIcon(): L.DivIcon {
   return L.divIcon({
     className: "coastal-marker-icon",
@@ -303,8 +354,12 @@ interface MaritimeMapProps {
   coverageZones?: DataCoverageZone[];
   satelliteObservations?: SatelliteObservation[];
   radarTargets?: RadarTargetCandidate[];
+  aisVessels?: AisVesselReport[];
+  correlatedTargets?: CorrelatedSarTarget[];
   selectedSatelliteId?: string | null;
   selectedTargetId?: string | null;
+  selectedAisMmsi?: string | null;
+  selectedCorrelatedId?: string | null;
   searchBbox?: [number, number, number, number] | null;
   center?: [number, number];
   zoom?: number;
@@ -324,6 +379,8 @@ interface MaritimeMapProps {
   onSelectVessel?: (vessel: VesselObservation) => void;
   onSelectSatellite?: (obs: SatelliteObservation) => void;
   onSelectTarget?: (target: RadarTargetCandidate) => void;
+  onSelectAisVessel?: (vessel: AisVesselReport) => void;
+  onSelectCorrelatedTarget?: (target: CorrelatedSarTarget) => void;
 }
 
 export const MaritimeMap: React.FC<MaritimeMapProps> = ({
@@ -332,8 +389,12 @@ export const MaritimeMap: React.FC<MaritimeMapProps> = ({
   coverageZones = [],
   satelliteObservations = [],
   radarTargets = [],
+  aisVessels = [],
+  correlatedTargets = [],
   selectedSatelliteId = null,
   selectedTargetId = null,
+  selectedAisMmsi = null,
+  selectedCorrelatedId = null,
   searchBbox = null,
   center = GLOBAL_MAP_CENTER,
   zoom = GLOBAL_MAP_ZOOM,
@@ -353,6 +414,8 @@ export const MaritimeMap: React.FC<MaritimeMapProps> = ({
   onSelectVessel,
   onSelectSatellite,
   onSelectTarget,
+  onSelectAisVessel,
+  onSelectCorrelatedTarget,
 }) => {
   const [fitTrigger, setFitTrigger] = React.useState(0);
   const [resetTrigger, setResetTrigger] = React.useState(0);
@@ -678,6 +741,109 @@ export const MaritimeMap: React.FC<MaritimeMapProps> = ({
             );
           })}
 
+          {/* Phase 5 Live AIS Vessel Broadcasts (Directional Ship Arrows) */}
+          {aisVessels.map((v) => {
+            const isSel = selectedAisMmsi === v.mmsi;
+            return (
+              <Marker
+                key={`ais-${v.mmsi}`}
+                position={[v.latitude, v.longitude]}
+                icon={createAisVesselIcon(v.course_deg ?? v.heading_deg, isSel)}
+                eventHandlers={{
+                  click: () => onSelectAisVessel?.(v),
+                }}
+              >
+                <Popup minWidth={230}>
+                  <div className="space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] font-semibold text-sky-300">
+                        MMSI {v.mmsi}
+                      </span>
+                      <span className="rounded border border-sky-500/40 bg-sky-950/60 px-1.5 py-0.5 font-mono text-[10px] text-sky-200">
+                        AIS ({v.provider.toUpperCase()})
+                      </span>
+                    </div>
+                    <div className="font-semibold text-slate-100">
+                      {v.vessel_name ?? "Unnamed AIS Vessel"}
+                    </div>
+                    <div className="grid grid-cols-2 gap-x-2 gap-y-1 border-t border-slate-700/70 pt-1.5 font-mono text-[11px] text-slate-300">
+                      <span>SOG: {v.speed_knots ?? "N/A"} kn</span>
+                      <span>COG: {v.course_deg ?? "N/A"}&deg;</span>
+                      <span>Type: {v.vessel_type ?? "Unknown"}</span>
+                      <span>{v.ais_timestamp.slice(11, 19)} UTC</span>
+                    </div>
+                  </div>
+                </Popup>
+              </Marker>
+            );
+          })}
+
+          {/* Phase 5 SAR-AIS Correlation Connectors & Status-Coded SAR Target Diamonds */}
+          {correlatedTargets.map((ct) => {
+            const top = ct.candidate_matches[0];
+            if (
+              top &&
+              (ct.status === "MATCHED" || ct.status === "AMBIGUOUS")
+            ) {
+              return (
+                <Polyline
+                  key={`link-${ct.detection_id}`}
+                  positions={[
+                    [ct.sar_latitude, ct.sar_longitude],
+                    [top.ais_latitude, top.ais_longitude],
+                  ]}
+                  pathOptions={{
+                    color: CORRELATION_HEX[ct.status],
+                    weight: 1.75,
+                    dashArray: "5 4",
+                    opacity: 0.85,
+                  }}
+                />
+              );
+            }
+            return null;
+          })}
+
+          {correlatedTargets.map((ct) => {
+            const isSel = selectedCorrelatedId === ct.detection_id;
+            return (
+              <Marker
+                key={`corr-${ct.detection_id}`}
+                position={[ct.sar_latitude, ct.sar_longitude]}
+                icon={createCorrelatedTargetIcon(ct.status, isSel)}
+                eventHandlers={{
+                  click: () => onSelectCorrelatedTarget?.(ct),
+                }}
+              >
+                <Popup minWidth={240}>
+                  <div className="space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] font-semibold text-slate-100">
+                        {ct.detection_id}
+                      </span>
+                      <span
+                        className="rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold"
+                        style={{
+                          borderColor: `${CORRELATION_HEX[ct.status]}66`,
+                          color: CORRELATION_HEX[ct.status],
+                        }}
+                      >
+                        {ct.status}
+                      </span>
+                    </div>
+                    {ct.matched_mmsi && (
+                      <div className="font-mono text-[11px] text-emerald-300">
+                        MMSI {ct.matched_mmsi}{" "}
+                        {ct.matched_vessel_name ? `· ${ct.matched_vessel_name}` : ""}
+                      </div>
+                    )}
+                    <p className="text-[11px] text-slate-300">{ct.explanation}</p>
+                  </div>
+                </Popup>
+              </Marker>
+            );
+          })}
+
           {/* Searched Location Marker */}
           {searchedLocation && (
             <Marker
@@ -734,6 +900,28 @@ export const MaritimeMap: React.FC<MaritimeMapProps> = ({
                 <span className="h-2.5 w-2.5 rotate-45 border border-yellow-400 bg-yellow-300" />
                 Radar Target Candidate ({radarTargets.length})
               </span>
+            )}
+            {aisVessels.length > 0 && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-full border border-sky-300 bg-sky-500" />
+                AIS Vessel ({aisVessels.length})
+              </span>
+            )}
+            {correlatedTargets.length > 0 && (
+              <>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rotate-45 border border-emerald-400 bg-emerald-500/40" />
+                  Matched SAR
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rotate-45 border border-rose-400 bg-rose-500/40" />
+                  Unmatched SAR
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rotate-45 border border-amber-400 bg-amber-500/40" />
+                  Ambiguous
+                </span>
+              </>
             )}
           </div>
           <span className="font-mono text-[10px] text-slate-400">
