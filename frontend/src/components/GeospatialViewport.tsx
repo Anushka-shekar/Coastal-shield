@@ -1,14 +1,19 @@
-import React, { useState } from "react";
+import React, { Suspense, lazy, useState } from "react";
 import { Globe, Map as MapIcon } from "lucide-react";
 import type {
   DataCoverageZone,
   EnvironmentalAlert,
   GeocodedLocation,
+  RadarTargetCandidate,
   SatelliteObservation,
   VesselObservation,
 } from "../types";
-import { Globe3D } from "./Globe3D";
 import { GLOBAL_MAP_CENTER, GLOBAL_MAP_ZOOM, MaritimeMap } from "./MaritimeMap";
+import { LoadingPanel } from "./StatePanel";
+
+const Globe3D = lazy(() =>
+  import("./Globe3D").then((m) => ({ default: m.Globe3D }))
+);
 
 export type GeospatialMode = "2d" | "3d";
 
@@ -17,8 +22,10 @@ interface GeospatialViewportProps {
   environmentalAlerts?: EnvironmentalAlert[];
   coverageZones?: DataCoverageZone[];
   satelliteObservations?: SatelliteObservation[];
+  radarTargets?: RadarTargetCandidate[];
   selectedVesselId?: string | null;
   selectedSatelliteId?: string | null;
+  selectedTargetId?: string | null;
   searchBbox?: [number, number, number, number] | null;
   focusVessel?: VesselObservation | null;
   focusTrigger?: number;
@@ -36,6 +43,7 @@ interface GeospatialViewportProps {
   onResetView?: () => void;
   onSelectVessel?: (vessel: VesselObservation) => void;
   onSelectSatellite?: (obs: SatelliteObservation) => void;
+  onSelectTarget?: (target: RadarTargetCandidate) => void;
   title?: string;
 }
 
@@ -44,8 +52,10 @@ export const GeospatialViewport: React.FC<GeospatialViewportProps> = ({
   environmentalAlerts = [],
   coverageZones = [],
   satelliteObservations = [],
+  radarTargets = [],
   selectedVesselId = null,
   selectedSatelliteId = null,
+  selectedTargetId = null,
   searchBbox = null,
   focusVessel = null,
   focusTrigger = 0,
@@ -63,6 +73,7 @@ export const GeospatialViewport: React.FC<GeospatialViewportProps> = ({
   onResetView,
   onSelectVessel,
   onSelectSatellite,
+  onSelectTarget,
   title,
 }) => {
   const [mode, setMode] = useState<GeospatialMode>(defaultMode);
@@ -114,7 +125,9 @@ export const GeospatialViewport: React.FC<GeospatialViewportProps> = ({
           environmentalAlerts={environmentalAlerts}
           coverageZones={coverageZones}
           satelliteObservations={satelliteObservations}
+          radarTargets={radarTargets}
           selectedSatelliteId={selectedSatelliteId}
+          selectedTargetId={selectedTargetId}
           searchBbox={searchBbox}
           center={center}
           zoom={zoom}
@@ -132,24 +145,35 @@ export const GeospatialViewport: React.FC<GeospatialViewportProps> = ({
           onResetView={onResetView}
           onSelectVessel={onSelectVessel}
           onSelectSatellite={onSelectSatellite}
+          onSelectTarget={onSelectTarget}
         />
       ) : (
-        <Globe3D
-          vessels={vessels}
-          environmentalAlerts={environmentalAlerts}
-          satelliteObservations={satelliteObservations}
-          selectedVesselId={selectedVesselId}
-          selectedSatelliteId={selectedSatelliteId}
-          center={center}
-          zoom={zoom}
-          heightClass={heightClass}
-          searchedLocation={searchedLocation}
-          showVessels={showVessels}
-          showEnvFlags={showEnvFlags}
-          onSelectVessel={onSelectVessel}
-          onSelectSatellite={onSelectSatellite}
-          onSwitchTo2D={() => setMode("2d")}
-        />
+        <Suspense
+          fallback={<LoadingPanel message="Loading CesiumJS 3D Earth engine..." />}
+        >
+          <Globe3D
+            vessels={vessels}
+            environmentalAlerts={environmentalAlerts}
+            satelliteObservations={satelliteObservations}
+            radarTargets={radarTargets}
+            selectedVesselId={selectedVesselId}
+            selectedSatelliteId={selectedSatelliteId}
+            selectedTargetId={selectedTargetId}
+            center={center}
+            zoom={zoom}
+            heightClass={heightClass}
+            searchedLocation={searchedLocation}
+            showVessels={showVessels}
+            showEnvFlags={showEnvFlags}
+            onToggleVessels={onToggleVessels}
+            onToggleEnvFlags={onToggleEnvFlags}
+            onResetView={onResetView}
+            onSelectVessel={onSelectVessel}
+            onSelectSatellite={onSelectSatellite}
+            onSelectTarget={onSelectTarget}
+            onSwitchTo2D={() => setMode("2d")}
+          />
+        </Suspense>
       )}
     </div>
   );

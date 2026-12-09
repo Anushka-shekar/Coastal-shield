@@ -325,3 +325,99 @@ export interface SatelliteHealthResponse {
   authentication_requirements: Record<string, string>;
   error_detail: string | null;
 }
+
+export interface SarProcessingRequest {
+  scene_id: string;
+  polarization: "VV" | "VH";
+  threshold_sigma: number;
+  guard_radius: number;
+  training_radius: number;
+  min_target_pixels: number;
+  max_target_pixels: number;
+  land_mask_enabled: boolean;
+}
+
+export interface PipelineStageStatus {
+  key: string;
+  label: string;
+  status: "pending" | "running" | "completed" | "failed" | "skipped";
+  detail: string | null;
+  timestamp: string | null;
+}
+
+export interface SarRasterMetadata {
+  filename: string;
+  polarization: string;
+  crs: string;
+  width: number;
+  height: number;
+  overview_width: number;
+  overview_height: number;
+  approx_pixel_spacing_m: number;
+  bounds_wgs84: number[];
+  nodata_value: number | null;
+  radiometric_calibration: string;
+  retrieval_method: string;
+  bytes_on_disk: number;
+}
+
+export interface RadarTargetCandidate {
+  detection_id: string;
+  scene_id: string;
+  classification_label: string;
+  polarization: string;
+  pixel_x: number;
+  pixel_y: number;
+  pixel_bbox: number[];
+  overview_dimensions: number[];
+  latitude: number;
+  longitude: number;
+  geo_bbox: number[];
+  inside_scene_footprint: boolean;
+  pixel_area: number;
+  estimated_area_m2: number;
+  peak_intensity_linear: number;
+  mean_intensity_linear: number;
+  peak_backscatter_db: number;
+  local_clutter_mean_db: number;
+  snr_sigma: number;
+  algorithm: string;
+  parameters: Record<string, unknown>;
+  processed_at: string;
+  notes: string;
+}
+
+export interface SarProcessingJob {
+  job_id: string;
+  scene_id: string;
+  polarization: string;
+  status: "queued" | "running" | "completed" | "failed";
+  progress_percent: number;
+  current_stage: string;
+  stages: PipelineStageStatus[];
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+  error_message: string | null;
+  auth_required_reason: string | null;
+  raster_metadata: SarRasterMetadata | null;
+  detections_count: number;
+  original_image_url: string | null;
+  processed_image_url: string | null;
+  geojson_url: string | null;
+  parameters: Record<string, unknown>;
+}
+
+export interface SarJobListResponse {
+  jobs: SarProcessingJob[];
+  total: number;
+}
+
+export interface SarDetectionsResponse {
+  job_id: string;
+  scene_id: string;
+  status: string;
+  detections_count: number;
+  detections: RadarTargetCandidate[];
+  notice: string;
+}

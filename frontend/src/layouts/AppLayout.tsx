@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { motion } from "framer-motion";
 import {
   Bell,
   Bot,
@@ -49,6 +50,7 @@ export const AppLayout: React.FC = () => {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
 
   const navigate = useNavigate();
+  const location = useLocation();
 
   const healthQuery = useApiQuery((signal) => apiClient.getHealth(signal), []);
   const vesselsQuery = useApiQuery((signal) => apiClient.getVessels(undefined, signal), []);
@@ -367,9 +369,15 @@ export const AppLayout: React.FC = () => {
 
         {/* Page content */}
         <main className="flex-1 px-4 py-5 lg:px-6">
-          <div className="mx-auto max-w-[1440px]">
+          <motion.div
+            key={location.pathname}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.2 }}
+            className="mx-auto max-w-[1440px]"
+          >
             <Outlet />
-          </div>
+          </motion.div>
         </main>
       </div>
     </div>

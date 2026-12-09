@@ -14,8 +14,15 @@
     background-color: #050c17;
     color: #e2e8f0;
     background-image:
-      radial-gradient(circle at 18% 0%, rgba(14, 116, 144, 0.08), transparent 45%),
-      radial-gradient(circle at 88% 12%, rgba(20, 184, 166, 0.06), transparent 40%);
+      radial-gradient(circle at 15% 0%, rgba(14, 116, 144, 0.11), transparent 45%),
+      radial-gradient(circle at 85% 10%, rgba(20, 184, 166, 0.08), transparent 40%),
+      linear-gradient(180deg, #050c17 0%, #071224 100%);
+  }
+
+  .command-panel {
+    background: linear-gradient(180deg, rgba(11, 24, 44, 0.96) 0%, rgba(8, 19, 36, 0.98) 100%);
+    border: 1px solid #1a3154;
+    box-shadow: 0 8px 24px rgba(2, 8, 20, 0.35);
   }
 
   code,

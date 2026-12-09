@@ -1,24 +1,36 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import {
+  Activity,
   AlertTriangle,
   Calendar,
   CheckCircle2,
   Clock,
+  Crosshair,
   Database,
+  Download,
   Filter,
+  History,
   ImageOff,
   Lock,
+  Play,
   Radio,
   Satellite,
   Search,
+  ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
 import { GeospatialViewport } from "../components/GeospatialViewport";
+import { SarImageComparison } from "../components/SarImageComparison";
 import { LoadingPanel } from "../components/StatePanel";
 import { useApiQuery } from "../hooks/useApiQuery";
 import { API_BASE_URL, apiClient } from "../services/api";
-import type { SatelliteObservation, SatelliteSearchResponse } from "../types";
+import type {
+  RadarTargetCandidate,
+  SarProcessingJob,
+  SatelliteObservation,
+  SatelliteSearchResponse,
+} from "../types";
 
 interface SatelliteRegionPreset {
   label: string;
@@ -72,10 +84,36 @@ export const SatelliteIntelligencePage: React.FC = () => {
   const [detailLoading, setDetailLoading] = useState<boolean>(false);
   const [previewFailed, setPreviewFailed] = useState<boolean>(false);
 
+  // Phase 4: SAR GRD Processing & CFAR Detection State
+  const [polarization, setPolarization] = useState<"VV" | "VH">("VV");
+  const [thresholdSigma, setThresholdSigma] = useState<number>(5.5);
+  const [guardRadius, setGuardRadius] = useState<number>(4);
+  const [trainingRadius, setTrainingRadius] = useState<number>(14);
+  const [landMaskEnabled, setLandMaskEnabled] = useState<boolean>(true);
+  const [startingJob, setStartingJob] = useState<boolean>(false);
+  const [jobStartError, setJobStartError] = useState<string | null>(null);
+  const [activeJob, setActiveJob] = useState<SarProcessingJob | null>(null);
+  const [candidates, setCandidates] = useState<RadarTargetCandidate[]>([]);
+  const [selectedTarget, setSelectedTarget] = useState<RadarTargetCandidate | null>(null);
+  const [processingHistory, setProcessingHistory] = useState<SarProcessingJob[]>([]);
+
   const healthQuery = useApiQuery(
     (signal) => apiClient.getSatelliteHealth(signal),
     []
   );
+
+  const refreshHistory = async () => {
+    try {
+      const res = await apiClient.listSarJobs();
+      setProcessingHistory(res.jobs);
+    } catch {
+      // Non-fatal if history list unavailable briefly
+    }
+  };
+
+  useEffect(() => {
+    void refreshHistory();
+  }, []);
 
   const executeSearch = async (params: {
     w: number;
@@ -156,7 +194,13 @@ export const SatelliteIntelligencePage: React.FC = () => {
   const handleSelectObservation = async (obs: SatelliteObservation) => {
     setSelectedObs(obs);
     setPreviewFailed(false);
+    setJobStartError(null);
     setDetailLoading(true);
+    if (obs.polarizations.includes("VV")) {
+      setPolarization("VV");
+    } else if (obs.polarizations.includes("VH")) {
+      setPolarization("VH");
+    }
     try {
       const fullObs = await apiClient.getSatelliteObservation(obs.id);
       setSelectedObs(fullObs);
@@ -164,6 +208,102 @@ export const SatelliteIntelligencePage: React.FC = () => {
       // Keep list metadata if detail refresh fails transiently
     } finally {
       setDetailLoading(false);
+    }
+  };
+
+  const handleLoadJob = async (job: SarProcessingJob) => {
+    setActiveJob(job);
+    setJobStartError(null);
+    setSelectedTarget(null);
+    if (job.status === "completed") {
+      try {
+        const res = await apiClient.getSarJobDetections(job.job_id);
+        setCandidates(res.detections);
+        setSelectedTarget(res.detections[0] ?? null);
+      } catch (err: unknown) {
+        setJobStartError(
+          err instanceof Error ? err.message : "Failed to load CFAR candidate detections."
+        );
+        setCandidates([]);
+      }
+    } else {
+      setCandidates([]);
+    }
+  };
+
+  const handleStartProcessing = async () => {
+    if (!selectedObs) return;
+    setStartingJob(true);
+    setJobStartError(null);
+    setCandidates([]);
+    setSelectedTarget(null);
+    try {
+      const created = await apiClient.startSarProcessing({
+        scene_id: selectedObs.id,
+        polarization,
+        threshold_sigma: thresholdSigma,
+        guard_radius: guardRadius,
+        training_radius: trainingRadius,
+        min_target_pixels: 3,
+        max_target_pixels: 450,
+        land_mask_enabled: landMaskEnabled,
+      });
+      setActiveJob(created);
+      void refreshHistory();
+    } catch (err: unknown) {
+      setJobStartError(
+        err instanceof Error ? err.message : "Failed to initiate SAR processing pipeline."
+      );
+    } finally {
+      setStartingJob(false);
+    }
+  };
+
+  // Poll active SAR job while queued or running
+  useEffect(() => {
+    if (!activeJob || (activeJob.status !== "queued" && activeJob.status !== "running")) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      void (async () => {
+        try {
+          const updated = await apiClient.getSarJobStatus(activeJob.job_id);
+          setActiveJob(updated);
+          if (updated.status === "completed" || updated.status === "failed") {
+            void refreshHistory();
+            if (updated.status === "completed") {
+              const detRes = await apiClient.getSarJobDetections(updated.job_id);
+              setCandidates(detRes.detections);
+              setSelectedTarget(detRes.detections[0] ?? null);
+            }
+          }
+        } catch {
+          // Retry on next tick
+        }
+      })();
+    }, 1200);
+    return () => window.clearInterval(timer);
+  }, [activeJob]);
+
+  const handleDownloadGeojson = async () => {
+    if (!activeJob) return;
+    try {
+      const data = await apiClient.getSarJobGeojson(activeJob.job_id);
+      const blob = new Blob([JSON.stringify(data, null, 2)], {
+        type: "application/geo+json",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${activeJob.job_id}_candidates.geojson`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err: unknown) {
+      setJobStartError(
+        err instanceof Error ? err.message : "Failed to download GeoJSON output."
+      );
     }
   };
 
@@ -220,26 +360,68 @@ export const SatelliteIntelligencePage: React.FC = () => {
     return { center: [18, 12] as [number, number], zoom: 2 };
   }, [selectedObs, activeBbox]);
 
+  const apiOrigin = API_BASE_URL.replace(/\/api$/, "");
+
   const previewImageSrc =
     selectedObs?.preview_available && selectedObs.preview_url
-      ? `${API_BASE_URL.replace(/\/api$/, "")}${selectedObs.preview_url}`
+      ? `${apiOrigin}${selectedObs.preview_url}`
       : null;
 
-  const processingStages = useMemo(() => {
-    if (!selectedObs) return [];
-    const hasPreview = Boolean(selectedObs.preview_available && !previewFailed);
+  const displayedPipelineStages = useMemo(() => {
+    if (activeJob && selectedObs && activeJob.scene_id === selectedObs.id) {
+      return activeJob.stages;
+    }
+    if (activeJob && !selectedObs) {
+      return activeJob.stages;
+    }
     return [
-      { label: "1. Scene discovered", state: "done" as const, note: "CDSE STAC v1" },
       {
-        label: "2. Imagery available",
-        state: hasPreview ? ("done" as const) : ("warn" as const),
-        note: hasPreview ? "Quicklook PNG ready (Full GeoTIFF requires OAuth2/S3)" : "Preview unavailable",
+        key: "scene_selected",
+        label: "1. Scene selected",
+        status: selectedObs ? ("completed" as const) : ("pending" as const),
+        detail: selectedObs ? selectedObs.id : "Select a scene from results",
+        timestamp: null,
       },
-      { label: "3. Image processing pending", state: "pending" as const, note: "Phase 3 Step 2+" },
-      { label: "4. Vessel detection pending", state: "pending" as const, note: "Not executed" },
-      { label: "5. AIS correlation pending", state: "pending" as const, note: "Not executed" },
+      {
+        key: "grd_retrieval",
+        label: "2. GRD data retrieval",
+        status: "pending" as const,
+        detail: "Waiting for operator trigger",
+        timestamp: null,
+      },
+      {
+        key: "preprocessing",
+        label: "3. Preprocessing (dB + Land Mask)",
+        status: "pending" as const,
+        detail: "Pending",
+        timestamp: null,
+      },
+      {
+        key: "cfar_detection",
+        label: "4. Vessel candidate detection (CFAR)",
+        status: "pending" as const,
+        detail: "Pending",
+        timestamp: null,
+      },
+      {
+        key: "georeferencing",
+        label: "5. Georeferencing & GeoJSON",
+        status: "pending" as const,
+        detail: "Pending",
+        timestamp: null,
+      },
+      {
+        key: "results_ready",
+        label: "6. Detection results",
+        status: "pending" as const,
+        detail: "Not yet executed",
+        timestamp: null,
+      },
     ];
-  }, [selectedObs, previewFailed]);
+  }, [activeJob, selectedObs]);
+
+  const activeJobRunning =
+    startingJob || activeJob?.status === "queued" || activeJob?.status === "running";
 
   return (
     <div className="space-y-5">
@@ -257,10 +439,12 @@ export const SatelliteIntelligencePage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 rounded border border-teal-500/35 bg-teal-950/60 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-teal-300">
             <Radio className="h-3 w-3" />
-            REAL COPERNICUS STAC DATA
+            REAL COPERNICUS STAC + SAR CFAR
           </span>
           <span className="rounded border border-[#1d3558] bg-[#0a172b] px-2.5 py-1 font-mono text-[11px] text-slate-300">
-            Catalogue Discovery Active
+            {activeJob?.status === "completed"
+              ? `${activeJob.detections_count} Radar Target Candidates`
+              : "Catalogue & GRD CFAR Engine Ready"}
           </span>
         </div>
       </div>
@@ -272,10 +456,10 @@ export const SatelliteIntelligencePage: React.FC = () => {
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-teal-400" />
             <div>
               <p className="font-medium text-slate-100">
-                Real Satellite Catalogue Metadata — Vessel Detection Pipeline Not Executed
+                Real Sentinel-1 GRD Calibration &amp; 2D CA-CFAR Target Detection
               </p>
               <p className="mt-0.5 text-[11px] text-slate-400">
-                Sentinel-1 GRD scenes and quicklooks are fetched live from Copernicus Data Space Ecosystem. Retrieving imagery metadata does not constitute vessel detection.
+                Detected bright objects are labelled strictly as Radar Target Candidates — never confirmed ship identities, MMSI, or AIS correlations. Quicklooks are never substituted for GRD measurement GeoTIFFs.
               </p>
             </div>
           </div>
@@ -494,15 +678,18 @@ export const SatelliteIntelligencePage: React.FC = () => {
           <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
             <div className="xl:col-span-7">
               <GeospatialViewport
-                title={`Observation Footprints (${observations.length}) · Real CDSE Sentinel-1`}
+                title={`Observation Footprints (${observations.length}) & CFAR Candidates (${candidates.length})`}
                 vessels={[]}
                 satelliteObservations={observations}
+                radarTargets={candidates}
                 selectedSatelliteId={selectedObs?.id ?? null}
+                selectedTargetId={selectedTarget?.detection_id ?? null}
                 searchBbox={activeBbox}
                 center={mapViewport.center}
                 zoom={mapViewport.zoom}
-                heightClass="h-[440px]"
+                heightClass="h-[460px]"
                 onSelectSatellite={(obs) => void handleSelectObservation(obs)}
+                onSelectTarget={(target) => setSelectedTarget(target)}
               />
             </div>
 
@@ -541,41 +728,138 @@ export const SatelliteIntelligencePage: React.FC = () => {
                     )}
                   </div>
 
-                  {/* 5-Step Visible Processing Status */}
-                  <div className="rounded-md border border-[#162b49] bg-[#081324] p-3">
-                    <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      Scene Processing Pipeline Status
+                  {/* SAR Detection Pipeline Controls & 6-Stage Execution */}
+                  <div className="space-y-2.5 rounded-md border border-[#162b49] bg-[#081324] p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-cyan-300">
+                        SAR GRD Processing &amp; 2D CA-CFAR Workflow
+                      </span>
+                      <button
+                        type="button"
+                        disabled={activeJobRunning}
+                        onClick={() => void handleStartProcessing()}
+                        className="inline-flex items-center gap-1.5 rounded border border-teal-500/45 bg-[#0e3242] px-2.5 py-1 text-[11px] font-semibold text-teal-200 transition hover:bg-[#144358] disabled:opacity-50"
+                      >
+                        <Play className="h-3 w-3" />
+                        {activeJobRunning ? "Processing GRD..." : "Run SAR Detection"}
+                      </button>
                     </div>
-                    <div className="space-y-1.5">
-                      {processingStages.map((stage) => (
+
+                    <div className="grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-4">
+                      <div>
+                        <label htmlFor="sar-pol" className="block text-[10px] text-slate-400">
+                          Polarization
+                        </label>
+                        <select
+                          id="sar-pol"
+                          value={polarization}
+                          onChange={(e) => setPolarization(e.target.value as "VV" | "VH")}
+                          className="mt-0.5 w-full rounded border border-[#1d365a] bg-[#0a1628] px-2 py-1 font-mono text-[11px] text-slate-100"
+                        >
+                          <option value="VV">VV Band</option>
+                          <option value="VH">VH Band</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="sar-sigma" className="block text-[10px] text-slate-400">
+                          CFAR (&sigma;)
+                        </label>
+                        <input
+                          id="sar-sigma"
+                          type="number"
+                          min={2.0}
+                          max={15.0}
+                          step={0.5}
+                          value={thresholdSigma}
+                          onChange={(e) => setThresholdSigma(Number(e.target.value))}
+                          className="mt-0.5 w-full rounded border border-[#1d365a] bg-[#0a1628] px-2 py-1 font-mono text-[11px] text-slate-100"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="sar-guard" className="block text-[10px] text-slate-400">
+                          Guard / Train px
+                        </label>
+                        <div className="mt-0.5 flex items-center gap-1">
+                          <input
+                            id="sar-guard"
+                            type="number"
+                            min={1}
+                            max={20}
+                            value={guardRadius}
+                            onChange={(e) => setGuardRadius(Number(e.target.value))}
+                            className="w-1/2 rounded border border-[#1d365a] bg-[#0a1628] px-1.5 py-1 font-mono text-[11px] text-slate-100"
+                          />
+                          <input
+                            aria-label="Training radius"
+                            type="number"
+                            min={4}
+                            max={50}
+                            value={trainingRadius}
+                            onChange={(e) => setTrainingRadius(Number(e.target.value))}
+                            className="w-1/2 rounded border border-[#1d365a] bg-[#0a1628] px-1.5 py-1 font-mono text-[11px] text-slate-100"
+                          />
+                        </div>
+                      </div>
+                      <label className="flex items-end gap-1.5 pb-1 text-[11px] text-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={landMaskEnabled}
+                          onChange={(e) => setLandMaskEnabled(e.target.checked)}
+                          className="rounded border-[#1d365a] bg-[#0a1628]"
+                        />
+                        <span>Land Mask</span>
+                      </label>
+                    </div>
+
+                    <div className="space-y-1.5 border-t border-[#142844] pt-2">
+                      {displayedPipelineStages.map((stage) => (
                         <div
-                          key={stage.label}
+                          key={stage.key}
                           className="flex items-center justify-between gap-2 text-[11px]"
                         >
-                          <div className="flex items-center gap-2">
-                            {stage.state === "done" ? (
+                          <div className="flex items-center gap-2 min-w-0">
+                            {stage.status === "completed" ? (
                               <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-teal-400" />
-                            ) : stage.state === "warn" ? (
-                              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                            ) : stage.status === "running" ? (
+                              <Activity className="h-3.5 w-3.5 shrink-0 animate-pulse text-cyan-400" />
+                            ) : stage.status === "failed" ? (
+                              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
                             ) : (
                               <Clock className="h-3.5 w-3.5 shrink-0 text-slate-500" />
                             )}
                             <span
                               className={
-                                stage.state === "done"
-                                  ? "text-slate-100 font-medium"
-                                  : "text-slate-400"
+                                stage.status === "completed" || stage.status === "running"
+                                  ? "truncate text-slate-100 font-medium"
+                                  : stage.status === "failed"
+                                  ? "truncate text-rose-300 font-medium"
+                                  : "truncate text-slate-400"
                               }
                             >
                               {stage.label}
                             </span>
                           </div>
-                          <span className="font-mono text-[10px] text-slate-400">
-                            {stage.note}
+                          <span className="shrink-0 truncate max-w-[175px] font-mono text-[10px] text-slate-400">
+                            {stage.detail ?? stage.status}
                           </span>
                         </div>
                       ))}
                     </div>
+
+                    {(jobStartError || (activeJob?.status === "failed" && activeJob.scene_id === selectedObs.id)) && (
+                      <div className="rounded border border-rose-500/40 bg-rose-950/35 p-2.5 text-[11px] text-rose-200">
+                        <div className="flex items-center gap-1.5 font-semibold text-rose-300">
+                          <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+                          GRD Processing Blocked / Failed
+                        </div>
+                        <p className="mt-1 text-rose-200/90">
+                          {jobStartError ||
+                            activeJob?.auth_required_reason ||
+                            activeJob?.error_message ||
+                            "Failed to retrieve GRD measurement file."}
+                        </p>
+                      </div>
+                    )}
                   </div>
 
                   {/* Quicklook Preview */}
@@ -678,6 +962,153 @@ export const SatelliteIntelligencePage: React.FC = () => {
               )}
             </motion.div>
           </div>
+
+          {/* Phase 4 SAR Comparison Viewer & Radar Target Candidates */}
+          {activeJob && activeJob.status === "completed" && (
+            <div className="space-y-5">
+              <SarImageComparison
+                job={activeJob}
+                candidates={candidates}
+                selectedTargetId={selectedTarget?.detection_id ?? null}
+                onSelectTarget={(target) => setSelectedTarget(target)}
+              />
+
+              <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+                <div className="xl:col-span-7 overflow-hidden rounded-lg border border-[#1a3050] bg-[#0a1628]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#162b49] px-4 py-3">
+                    <div>
+                      <h2 className="text-sm font-semibold text-slate-100">
+                        Radar Target Candidates — 2D CA-CFAR Output ({candidates.length})
+                      </h2>
+                      <p className="text-[11px] text-slate-400">
+                        Unconfirmed potential radar targets only; AIS correlation &amp; vessel ID are not claimed.
+                      </p>
+                    </div>
+                    {activeJob.geojson_url && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDownloadGeojson()}
+                        className="inline-flex items-center gap-1.5 rounded border border-cyan-500/40 bg-[#0d2444] px-2.5 py-1 text-[11px] font-medium text-cyan-200 transition hover:bg-[#13335e]"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        GeoJSON
+                      </button>
+                    )}
+                  </div>
+
+                  {candidates.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-slate-400">
+                      Pipeline executed cleanly: 0 radar target candidates exceeded the configured CFAR threshold ({thresholdSigma}&sigma;).
+                    </div>
+                  ) : (
+                    <div className="max-h-72 overflow-y-auto overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="border-b border-[#162b49] bg-[#081324] text-[10px] uppercase tracking-wider text-slate-400">
+                          <tr>
+                            <th className="px-3 py-2 font-medium">Detection ID</th>
+                            <th className="px-3 py-2 font-medium">Coordinates (WGS84)</th>
+                            <th className="px-3 py-2 font-medium">Peak Backscatter</th>
+                            <th className="px-3 py-2 font-medium">SNR</th>
+                            <th className="px-3 py-2 font-medium">Est. Area</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#132642]">
+                          {candidates.map((target) => {
+                            const isSel = selectedTarget?.detection_id === target.detection_id;
+                            return (
+                              <tr
+                                key={target.detection_id}
+                                onClick={() => setSelectedTarget(target)}
+                                className={`cursor-pointer transition ${
+                                  isSel
+                                    ? "bg-[#192840] ring-1 ring-inset ring-yellow-400/50"
+                                    : "hover:bg-[#0e1e36]"
+                                }`}
+                              >
+                                <td className="px-3 py-2 font-mono font-semibold text-yellow-300">
+                                  {target.detection_id}
+                                </td>
+                                <td className="px-3 py-2 font-mono text-slate-200">
+                                  {target.latitude.toFixed(4)}, {target.longitude.toFixed(4)}
+                                </td>
+                                <td className="px-3 py-2 font-mono text-cyan-200">
+                                  {target.peak_backscatter_db} dB
+                                </td>
+                                <td className="px-3 py-2 font-mono text-teal-300">
+                                  {target.snr_sigma}&sigma;
+                                </td>
+                                <td className="px-3 py-2 font-mono text-slate-300">
+                                  {target.estimated_area_m2} m&sup2; ({target.pixel_area} px)
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                {/* Selected Target Detail Panel */}
+                <div className="xl:col-span-5 rounded-lg border border-[#1a3050] bg-[#0a1628] p-4">
+                  <div className="flex items-center gap-2 border-b border-[#162b49] pb-2.5">
+                    <Crosshair className="h-4 w-4 text-yellow-400" />
+                    <h3 className="text-sm font-semibold text-slate-100">
+                      Selected Radar Target Candidate
+                    </h3>
+                  </div>
+                  {selectedTarget ? (
+                    <div className="mt-3 space-y-2.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-sm font-semibold text-yellow-300">
+                          {selectedTarget.detection_id}
+                        </span>
+                        <span className="rounded border border-yellow-500/35 bg-yellow-950/50 px-2 py-0.5 font-mono text-[10px] text-yellow-200">
+                          {selectedTarget.algorithm}
+                        </span>
+                      </div>
+                      <p className="font-medium text-slate-200">
+                        {selectedTarget.classification_label}
+                      </p>
+                      <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
+                        <div className="rounded border border-[#162b49] bg-[#081324] p-2">
+                          <span className="text-[10px] text-slate-400">Latitude / Longitude</span>
+                          <div className="text-slate-100">
+                            {selectedTarget.latitude.toFixed(5)}, {selectedTarget.longitude.toFixed(5)}
+                          </div>
+                        </div>
+                        <div className="rounded border border-[#162b49] bg-[#081324] p-2">
+                          <span className="text-[10px] text-slate-400">Overview Pixel (x, y)</span>
+                          <div className="text-slate-100">
+                            {selectedTarget.pixel_x}, {selectedTarget.pixel_y}
+                          </div>
+                        </div>
+                        <div className="rounded border border-[#162b49] bg-[#081324] p-2">
+                          <span className="text-[10px] text-slate-400">Backscatter Peak / Clutter</span>
+                          <div className="text-cyan-200">
+                            {selectedTarget.peak_backscatter_db} dB / {selectedTarget.local_clutter_mean_db} dB
+                          </div>
+                        </div>
+                        <div className="rounded border border-[#162b49] bg-[#081324] p-2">
+                          <span className="text-[10px] text-slate-400">Footprint Containment</span>
+                          <div className="text-teal-300">
+                            {selectedTarget.inside_scene_footprint ? "Verified Inside Scene" : "Boundary Adjacent"}
+                          </div>
+                        </div>
+                      </div>
+                      <p className="rounded border border-[#162b49] bg-[#081324] p-2 text-[11px] text-slate-400">
+                        {selectedTarget.notes}
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="mt-6 text-center text-xs text-slate-400">
+                      Select a CFAR bounding box, map diamond marker, or table row to inspect target metrics.
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Observations Results Table + Local Metadata Filters */}
           <div className="overflow-hidden rounded-lg border border-[#1a3050] bg-[#0a1628]">
@@ -788,6 +1219,66 @@ export const SatelliteIntelligencePage: React.FC = () => {
                     })}
                   </tbody>
                 </table>
+              </div>
+            )}
+          </div>
+
+          {/* Processing History */}
+          <div className="overflow-hidden rounded-lg border border-[#1a3050] bg-[#0a1628]">
+            <div className="flex items-center justify-between border-b border-[#162b49] px-4 py-3">
+              <div className="flex items-center gap-2">
+                <History className="h-4 w-4 text-cyan-400" />
+                <h2 className="text-sm font-semibold text-slate-100">
+                  SAR GRD Processing History ({processingHistory.length})
+                </h2>
+              </div>
+              <span className="font-mono text-[10px] text-slate-400">
+                Click any job to load stored stages &amp; CFAR results
+              </span>
+            </div>
+            {processingHistory.length === 0 ? (
+              <div className="p-5 text-center text-xs text-slate-400">
+                No SAR GRD processing jobs have been run yet. Select a Sentinel-1 scene above and click Run SAR Detection.
+              </div>
+            ) : (
+              <div className="divide-y divide-[#132642]">
+                {processingHistory.slice(0, 8).map((job) => (
+                  <button
+                    key={job.job_id}
+                    type="button"
+                    onClick={() => void handleLoadJob(job)}
+                    className={`flex w-full flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-left text-xs transition hover:bg-[#0e1e36] ${
+                      activeJob?.job_id === job.job_id ? "bg-[#102544]" : ""
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <span className="font-mono font-semibold text-cyan-300">
+                        {job.job_id}
+                      </span>{" "}
+                      <span className="font-mono text-slate-300">· {job.scene_id}</span>
+                      <div className="mt-0.5 text-[11px] text-slate-400">
+                        {job.polarization} · {job.current_stage}
+                        {job.error_message ? ` — ${job.error_message}` : ""}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 font-mono text-[10px]">
+                      <span
+                        className={`rounded border px-2 py-0.5 uppercase ${
+                          job.status === "completed"
+                            ? "border-teal-500/40 bg-teal-950/50 text-teal-300"
+                            : job.status === "failed"
+                            ? "border-rose-500/40 bg-rose-950/50 text-rose-300"
+                            : "border-cyan-500/40 bg-cyan-950/50 text-cyan-200"
+                        }`}
+                      >
+                        {job.status}
+                      </span>
+                      <span className="text-slate-300">
+                        {job.detections_count} candidates
+                      </span>
+                    </div>
+                  </button>
+                ))}
               </div>
             )}
           </div>

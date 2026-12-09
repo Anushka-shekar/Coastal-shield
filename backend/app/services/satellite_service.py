@@ -194,6 +194,7 @@ def _has_oauth_credentials() -> bool:
     return bool(
         (settings.cdse_username and settings.cdse_password)
         or settings.cdse_client_secret
+        or (settings.cdse_s3_access_key and settings.cdse_s3_secret_key)
     )
 
 

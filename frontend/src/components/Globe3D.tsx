@@ -1,28 +1,52 @@
 import React, { useEffect, useRef, useState } from "react";
 import * as Cesium from "cesium";
-import { AlertTriangle, Crosshair, Globe, Info } from "lucide-react";
+import { AlertTriangle, Compass, Crosshair, Globe, Info } from "lucide-react";
 import type {
   EnvironmentalAlert,
   GeocodedLocation,
+  RadarTargetCandidate,
   SatelliteObservation,
   VesselObservation,
   VesselStatus,
 } from "../types";
 
+interface OceanRegionBoundary {
+  id: string;
+  name: string;
+  bounds: [number, number, number, number]; // [west, south, east, north]
+  color: string;
+}
+
+const OCEAN_REGION_BOUNDARIES: OceanRegionBoundary[] = [
+  { id: "bnd-indian", name: "Indian Ocean Basin", bounds: [20, -45, 115, 25], color: "#0ea5e9" },
+  { id: "bnd-atlantic", name: "Atlantic Ocean Basin", bounds: [-75, -50, 15, 65], color: "#38bdf8" },
+  { id: "bnd-pacific-w", name: "Western Pacific", bounds: [110, -45, 179, 55], color: "#14b8a6" },
+  { id: "bnd-pacific-e", name: "Eastern Pacific", bounds: [-179, -45, -80, 58], color: "#14b8a6" },
+  { id: "bnd-med", name: "Mediterranean Sea", bounds: [-6, 30, 36, 46], color: "#22d3ee" },
+  { id: "bnd-arctic", name: "Arctic Maritime Sector", bounds: [-30, 66, 90, 84], color: "#67e8f9" },
+  { id: "bnd-malacca", name: "Strait of Malacca", bounds: [99, 0.5, 104.5, 5.5], color: "#f59e0b" },
+];
+
 interface Globe3DProps {
   vessels: VesselObservation[];
   environmentalAlerts?: EnvironmentalAlert[];
   satelliteObservations?: SatelliteObservation[];
+  radarTargets?: RadarTargetCandidate[];
   selectedVesselId?: string | null;
   selectedSatelliteId?: string | null;
+  selectedTargetId?: string | null;
   center?: [number, number];
   zoom?: number;
   heightClass?: string;
   searchedLocation?: GeocodedLocation | null;
   showVessels?: boolean;
   showEnvFlags?: boolean;
+  onToggleVessels?: () => void;
+  onToggleEnvFlags?: () => void;
+  onResetView?: () => void;
   onSelectVessel?: (vessel: VesselObservation) => void;
   onSelectSatellite?: (obs: SatelliteObservation) => void;
+  onSelectTarget?: (target: RadarTargetCandidate) => void;
   onSwitchTo2D?: () => void;
 }
 
@@ -70,30 +94,40 @@ export const Globe3D: React.FC<Globe3DProps> = ({
   vessels,
   environmentalAlerts = [],
   satelliteObservations = [],
+  radarTargets = [],
   selectedVesselId = null,
   selectedSatelliteId = null,
+  selectedTargetId = null,
   center = [18, 12],
   zoom = 2,
   heightClass = "h-[460px]",
   searchedLocation = null,
   showVessels = true,
   showEnvFlags = true,
+  onToggleVessels,
+  onToggleEnvFlags,
+  onResetView,
   onSelectVessel,
   onSelectSatellite,
+  onSelectTarget,
   onSwitchTo2D,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewerRef = useRef<Cesium.Viewer | null>(null);
   const vesselLookupRef = useRef<Map<string, VesselObservation>>(new Map());
   const satLookupRef = useRef<Map<string, SatelliteObservation>>(new Map());
+  const targetLookupRef = useRef<Map<string, RadarTargetCandidate>>(new Map());
   const onSelectVesselRef = useRef(onSelectVessel);
   const onSelectSatelliteRef = useRef(onSelectSatellite);
+  const onSelectTargetRef = useRef(onSelectTarget);
 
   const [webglError, setWebglError] = useState<string | null>(null);
   const [viewerReady, setViewerReady] = useState(false);
+  const [showOceanBoundaries, setShowOceanBoundaries] = useState(true);
 
   onSelectVesselRef.current = onSelectVessel;
   onSelectSatelliteRef.current = onSelectSatellite;
+  onSelectTargetRef.current = onSelectTarget;
 
   // Initialize Cesium Viewer once without requiring a Cesium Ion token
   useEffect(() => {
@@ -158,6 +192,10 @@ export const Globe3D: React.FC<Globe3DProps> = ({
               const sId = entityId.replace(/^sat(pin)?:/, "");
               const sat = satLookupRef.current.get(sId);
               if (sat) onSelectSatelliteRef.current?.(sat);
+            } else if (entityId.startsWith("target:")) {
+              const tId = entityId.replace("target:", "");
+              const target = targetLookupRef.current.get(tId);
+              if (target) onSelectTargetRef.current?.(target);
             }
           }
         },
@@ -214,7 +252,7 @@ export const Globe3D: React.FC<Globe3DProps> = ({
     });
   }, [searchedLocation, viewerReady]);
 
-  // Sync vessels, satellite footprints, environmental alerts & location pin entities
+  // Sync ocean boundaries, vessels, satellite footprints, environmental alerts & location pin
   useEffect(() => {
     const viewer = viewerRef.current;
     if (!viewer || viewer.isDestroyed() || !viewerReady) return;
@@ -222,6 +260,33 @@ export const Globe3D: React.FC<Globe3DProps> = ({
     viewer.entities.removeAll();
     vesselLookupRef.current.clear();
     satLookupRef.current.clear();
+    targetLookupRef.current.clear();
+
+    // Maritime Region & Ocean Boundaries
+    if (showOceanBoundaries) {
+      for (const bnd of OCEAN_REGION_BOUNDARIES) {
+        const [w, s, e, n] = bnd.bounds;
+        viewer.entities.add({
+          id: bnd.id,
+          polyline: {
+            positions: Cesium.Cartesian3.fromDegreesArray([w, s, e, s, e, n, w, n, w, s]),
+            width: 1.2,
+            material: new Cesium.PolylineDashMaterialProperty({
+              color: Cesium.Color.fromCssColorString(bnd.color).withAlpha(0.38),
+              dashLength: 14,
+            }),
+          },
+          position: Cesium.Cartesian3.fromDegrees((w + e) / 2, (s + n) / 2),
+          label: {
+            text: bnd.name.toUpperCase(),
+            font: "10px JetBrains Mono, monospace",
+            fillColor: Cesium.Color.fromCssColorString(bnd.color).withAlpha(0.72),
+            style: Cesium.LabelStyle.FILL,
+            distanceDisplayCondition: new Cesium.DistanceDisplayCondition(4_000_000, 22_000_000),
+          },
+        });
+      }
+    }
 
     // Satellite scene footprints & clickable center markers
     for (const obs of satelliteObservations) {
@@ -318,6 +383,34 @@ export const Globe3D: React.FC<Globe3DProps> = ({
       }
     }
 
+    // Radar Target Candidates (CFAR SAR detections)
+    for (const target of radarTargets) {
+      targetLookupRef.current.set(target.detection_id, target);
+      const isSelected = selectedTargetId === target.detection_id;
+      viewer.entities.add({
+        id: `target:${target.detection_id}`,
+        name: target.detection_id,
+        position: Cesium.Cartesian3.fromDegrees(target.longitude, target.latitude),
+        point: {
+          pixelSize: isSelected ? 13 : 9,
+          color: Cesium.Color.fromCssColorString("#fde047"),
+          outlineColor: Cesium.Color.fromCssColorString(
+            isSelected ? "#ffffff" : "#ca8a04"
+          ),
+          outlineWidth: isSelected ? 2.5 : 1.5,
+        },
+        label: {
+          text: `${target.detection_id} (${target.snr_sigma}σ)`,
+          font: "10px JetBrains Mono, monospace",
+          fillColor: Cesium.Color.fromCssColorString("#fef08a"),
+          showBackground: true,
+          backgroundColor: Cesium.Color.fromCssColorString("#1c1917").withAlpha(0.8),
+          pixelOffset: new Cesium.Cartesian2(0, -15),
+          distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 3_500_000),
+        },
+      });
+    }
+
     // Searched location pin
     if (searchedLocation) {
       viewer.entities.add({
@@ -346,11 +439,14 @@ export const Globe3D: React.FC<Globe3DProps> = ({
     vessels,
     environmentalAlerts,
     satelliteObservations,
+    radarTargets,
     selectedVesselId,
     selectedSatelliteId,
+    selectedTargetId,
     searchedLocation,
     showVessels,
     showEnvFlags,
+    showOceanBoundaries,
     viewerReady,
   ]);
 
@@ -361,12 +457,20 @@ export const Globe3D: React.FC<Globe3DProps> = ({
       destination: Cesium.Cartesian3.fromDegrees(12, 18, 14_500_000),
       duration: 0.9,
     });
+    onResetView?.();
   };
 
   const handleFitAllEntities = () => {
     const viewer = viewerRef.current;
     if (!viewer || viewer.isDestroyed()) return;
-    void viewer.flyTo(viewer.entities, { duration: 0.9 });
+    const focusTargets = viewer.entities.values.filter(
+      (ent) => typeof ent.id === "string" && !ent.id.startsWith("bnd-")
+    );
+    if (focusTargets.length > 0) {
+      void viewer.flyTo(focusTargets, { duration: 0.9 });
+    } else {
+      handleResetGlobe();
+    }
   };
 
   if (webglError) {
@@ -413,10 +517,46 @@ export const Globe3D: React.FC<Globe3DProps> = ({
           </button>
         </div>
 
-        <span className="inline-flex items-center gap-1.5 font-mono text-[10px] text-teal-300/90">
-          <Info className="h-3 w-3" />
-          CesiumJS WebGL · OpenStreetMap Basemap (No Ion Token Required)
-        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setShowOceanBoundaries((prev) => !prev)}
+            className={`inline-flex items-center gap-1 rounded border px-2 py-1 font-medium transition ${
+              showOceanBoundaries
+                ? "border-sky-500/40 bg-sky-950/45 text-sky-200"
+                : "border-[#1d365a] bg-[#0a1628] text-slate-400"
+            }`}
+          >
+            <Compass className="h-3 w-3" />
+            Ocean Regions
+          </button>
+          {onToggleVessels && (
+            <button
+              type="button"
+              onClick={onToggleVessels}
+              className={`rounded border px-2 py-1 font-medium transition ${
+                showVessels
+                  ? "border-cyan-500/40 bg-cyan-950/50 text-cyan-200"
+                  : "border-[#1d365a] bg-[#0a1628] text-slate-400"
+              }`}
+            >
+              Vessels ({vessels.length})
+            </button>
+          )}
+          {onToggleEnvFlags && (
+            <button
+              type="button"
+              onClick={onToggleEnvFlags}
+              className={`rounded border px-2 py-1 font-medium transition ${
+                showEnvFlags
+                  ? "border-orange-500/40 bg-orange-950/40 text-orange-200"
+                  : "border-[#1d365a] bg-[#0a1628] text-slate-400"
+              }`}
+            >
+              Env Flags ({environmentalAlerts.length})
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Cesium Canvas */}
@@ -432,10 +572,11 @@ export const Globe3D: React.FC<Globe3DProps> = ({
       {/* Attribution Footer */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#1a3050] bg-[#081326]/95 px-3.5 py-2 text-[10px] text-slate-400">
         <span>
-          Drag to rotate · Scroll to zoom · Right-drag to tilt · Click markers or Sentinel-1 footprints to inspect
+          Drag to rotate · Scroll to zoom · Right-drag to tilt · Click vessel pins or Sentinel-1 footprints to inspect
         </span>
-        <span className="font-mono">
-          &copy; OpenStreetMap contributors · CesiumJS
+        <span className="inline-flex items-center gap-1 font-mono text-teal-300/90">
+          <Info className="h-3 w-3" />
+          CesiumJS + OpenStreetMap (No Ion Token)
         </span>
       </div>
     </div>

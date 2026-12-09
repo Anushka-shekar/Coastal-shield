@@ -41,6 +41,7 @@ const STATUS_BAR_COLORS: Record<string, string> = {
 export const ReportsPage: React.FC = () => {
   const [regionFilter, setRegionFilter] = useState<string>("Global View");
   const [statusDrilldown, setStatusDrilldown] = useState<string>("All Statuses");
+  const [severityFilter, setSeverityFilter] = useState<string>("All Severities");
   const [startDate, setStartDate] = useState<string>("2026-12-01");
   const [endDate, setEndDate] = useState<string>("2026-12-08");
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
@@ -91,22 +92,28 @@ export const ReportsPage: React.FC = () => {
   const cases = useMemo(() => {
     const items = casesQuery.data?.items ?? [];
     return items.filter((c) => {
+      if (severityFilter !== "All Severities" && c.severity !== severityFilter) {
+        return false;
+      }
       const d = c.updated_at.slice(0, 10);
       if (startDate && d < startDate) return false;
       if (endDate && d > endDate) return false;
       return true;
     });
-  }, [casesQuery.data, startDate, endDate]);
+  }, [casesQuery.data, severityFilter, startDate, endDate]);
 
   const alerts = useMemo(() => {
     const items = envQuery.data?.items ?? [];
     return items.filter((a) => {
+      if (severityFilter !== "All Severities" && a.severity !== severityFilter) {
+        return false;
+      }
       const d = a.detected_at.slice(0, 10);
       if (startDate && d < startDate) return false;
       if (endDate && d > endDate) return false;
       return true;
     });
-  }, [envQuery.data, startDate, endDate]);
+  }, [envQuery.data, severityFilter, startDate, endDate]);
 
   const reports = reportsQuery.data?.items ?? [];
   const activeReport: IntelligenceReport | null = useMemo(() => {
@@ -288,6 +295,7 @@ export const ReportsPage: React.FC = () => {
   const resetFilters = () => {
     setRegionFilter("Global View");
     setStatusDrilldown("All Statuses");
+    setSeverityFilter("All Severities");
     setStartDate("2026-12-01");
     setEndDate("2026-12-08");
   };
@@ -336,7 +344,7 @@ export const ReportsPage: React.FC = () => {
       />
 
       {/* Filter Bar */}
-      <div className="grid grid-cols-1 gap-3 rounded-lg border border-[#1a3050] bg-[#0a1628] p-3.5 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid grid-cols-1 gap-3 rounded-lg border border-[#1a3050] bg-[#0a1628] p-3.5 sm:grid-cols-2 lg:grid-cols-6">
         <div>
           <label
             htmlFor="report-region"
@@ -377,6 +385,27 @@ export const ReportsPage: React.FC = () => {
             <option value="Uncorrelated / Dark">Uncorrelated / Dark</option>
             <option value="Under Investigation">Under Investigation</option>
             <option value="Anchored / Nominal">Anchored / Nominal</option>
+          </select>
+        </div>
+
+        <div>
+          <label
+            htmlFor="report-severity"
+            className="mb-1 block text-[11px] font-medium text-slate-400"
+          >
+            Case &amp; Alert Severity
+          </label>
+          <select
+            id="report-severity"
+            value={severityFilter}
+            onChange={(e) => setSeverityFilter(e.target.value)}
+            className="w-full rounded-md border border-[#1d365a] bg-[#081324] px-2.5 py-1.5 text-xs text-slate-100"
+          >
+            <option value="All Severities">All Severities</option>
+            <option value="Critical">Critical</option>
+            <option value="High">High</option>
+            <option value="Moderate">Moderate</option>
+            <option value="Low">Low</option>
           </select>
         </div>
 
@@ -686,6 +715,70 @@ export const ReportsPage: React.FC = () => {
               <p className="mt-0.5 text-slate-400">
                 Automated narrative synthesis is unavailable until a real AI agent integration is connected (`AI_AGENTS_ENABLED=false`). All metrics, charts, and exports above reflect direct backend records.
               </p>
+            </div>
+          </div>
+
+          {/* Filtered Investigation & Environmental Evidence Summaries */}
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+            <div className="rounded-lg border border-[#1a3050] bg-[#0a1628]">
+              <div className="flex items-center justify-between border-b border-[#162b49] px-4 py-3">
+                <h2 className="text-sm font-semibold text-slate-100">
+                  Investigation Case Summaries ({cases.length})
+                </h2>
+                <SampleDataBadge label="SAMPLE" />
+              </div>
+              <div className="divide-y divide-[#132642] max-h-64 overflow-y-auto">
+                {cases.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-slate-400">
+                    No investigation cases match the active filters.
+                  </div>
+                ) : (
+                  cases.map((c) => (
+                    <div key={c.id} className="p-3.5 text-xs space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-semibold text-cyan-300">{c.id}</span>
+                        <div className="flex items-center gap-1.5">
+                          <StatusBadge status={c.severity} />
+                          <StatusBadge status={c.status} />
+                        </div>
+                      </div>
+                      <div className="font-medium text-slate-100">{c.title}</div>
+                      <div className="text-[11px] text-slate-400">
+                        Evidence refs: {c.evidence_placeholders.slice(0, 2).join(" · ") || "Not attached"}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-[#1a3050] bg-[#0a1628]">
+              <div className="flex items-center justify-between border-b border-[#162b49] px-4 py-3">
+                <h2 className="text-sm font-semibold text-slate-100">
+                  Environmental Alert Summaries ({alerts.length})
+                </h2>
+                <SampleDataBadge label="SAMPLE" />
+              </div>
+              <div className="divide-y divide-[#132642] max-h-64 overflow-y-auto">
+                {alerts.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-slate-400">
+                    No environmental alerts match the active filters.
+                  </div>
+                ) : (
+                  alerts.map((a) => (
+                    <div key={a.id} className="p-3.5 text-xs space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-semibold text-orange-300">{a.id}</span>
+                        <StatusBadge status={a.severity} />
+                      </div>
+                      <div className="font-medium text-slate-100">{a.title}</div>
+                      <div className="text-[11px] text-slate-400">
+                        {a.coastal_zone} ({a.region}) · Area {a.estimated_area_km2} km&sup2; · {a.status}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
           </div>
 

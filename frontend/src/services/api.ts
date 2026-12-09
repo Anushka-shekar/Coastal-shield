@@ -5,6 +5,10 @@ import type {
   HealthResponse,
   InvestigationListResponse,
   ReportListResponse,
+  SarDetectionsResponse,
+  SarJobListResponse,
+  SarProcessingJob,
+  SarProcessingRequest,
   SatelliteHealthResponse,
   SatelliteObservation,
   SatelliteSearchResponse,
@@ -179,6 +183,51 @@ export const apiClient = {
   getSatelliteObservation: (observationId: string, signal?: AbortSignal) =>
     fetchJson<SatelliteObservation>(
       `/satellite/observations/${encodeURIComponent(observationId)}`,
+      signal
+    ),
+
+  startSarProcessing: async (
+    payload: SarProcessingRequest
+  ): Promise<SarProcessingJob> => {
+    const response = await fetch(`${API_BASE_URL}/satellite/process`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) {
+      let detail = `${response.status} ${response.statusText}`;
+      try {
+        const body = (await response.json()) as { detail?: string };
+        if (body?.detail) detail = body.detail;
+      } catch {
+        // Ignore non-JSON body
+      }
+      throw new Error(detail);
+    }
+    return (await response.json()) as SarProcessingJob;
+  },
+
+  listSarJobs: (signal?: AbortSignal) =>
+    fetchJson<SarJobListResponse>("/satellite/jobs", signal),
+
+  getSarJobStatus: (jobId: string, signal?: AbortSignal) =>
+    fetchJson<SarProcessingJob>(
+      `/satellite/jobs/${encodeURIComponent(jobId)}`,
+      signal
+    ),
+
+  getSarJobDetections: (jobId: string, signal?: AbortSignal) =>
+    fetchJson<SarDetectionsResponse>(
+      `/satellite/jobs/${encodeURIComponent(jobId)}/detections`,
+      signal
+    ),
+
+  getSarJobGeojson: (jobId: string, signal?: AbortSignal) =>
+    fetchJson<Record<string, unknown>>(
+      `/satellite/jobs/${encodeURIComponent(jobId)}/geojson`,
       signal
     ),
 };

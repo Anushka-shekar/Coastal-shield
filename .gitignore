@@ -12,6 +12,9 @@ frontend/dist/
 frontend/dist-ssr/
 *.local
 
+# Downloaded / processed SAR imagery & runtime artifacts
+backend/data/
+
 # Environment files
 .env
 .env.*

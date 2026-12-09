@@ -15,6 +15,7 @@ import type {
   DataCoverageZone,
   EnvironmentalAlert,
   GeocodedLocation,
+  RadarTargetCandidate,
   SatelliteObservation,
   VesselObservation,
   VesselStatus,
@@ -157,6 +158,23 @@ function createEnvAlertIcon(): L.DivIcon {
   });
 }
 
+function createRadarTargetIcon(selected: boolean): L.DivIcon {
+  const ring = selected
+    ? `<circle cx="15" cy="15" r="13.5" fill="none" stroke="#ffffff" stroke-width="1.5" />`
+    : "";
+  return L.divIcon({
+    className: "coastal-marker-icon",
+    iconSize: [30, 30],
+    iconAnchor: [15, 15],
+    popupAnchor: [0, -14],
+    html: `<svg width="30" height="30" viewBox="0 0 30 30" xmlns="http://www.w3.org/2000/svg">
+      ${ring}
+      <polygon points="15,4 26,15 15,26 4,15" fill="rgba(250,204,21,0.2)" stroke="#facc15" stroke-width="1.8" />
+      <circle cx="15" cy="15" r="3.5" fill="#fde047" stroke="#060d18" stroke-width="1.2" />
+    </svg>`,
+  });
+}
+
 function createLocationPinIcon(): L.DivIcon {
   return L.divIcon({
     className: "coastal-marker-icon",
@@ -284,7 +302,9 @@ interface MaritimeMapProps {
   environmentalAlerts?: EnvironmentalAlert[];
   coverageZones?: DataCoverageZone[];
   satelliteObservations?: SatelliteObservation[];
+  radarTargets?: RadarTargetCandidate[];
   selectedSatelliteId?: string | null;
+  selectedTargetId?: string | null;
   searchBbox?: [number, number, number, number] | null;
   center?: [number, number];
   zoom?: number;
@@ -303,6 +323,7 @@ interface MaritimeMapProps {
   onResetView?: () => void;
   onSelectVessel?: (vessel: VesselObservation) => void;
   onSelectSatellite?: (obs: SatelliteObservation) => void;
+  onSelectTarget?: (target: RadarTargetCandidate) => void;
 }
 
 export const MaritimeMap: React.FC<MaritimeMapProps> = ({
@@ -310,7 +331,9 @@ export const MaritimeMap: React.FC<MaritimeMapProps> = ({
   environmentalAlerts = [],
   coverageZones = [],
   satelliteObservations = [],
+  radarTargets = [],
   selectedSatelliteId = null,
+  selectedTargetId = null,
   searchBbox = null,
   center = GLOBAL_MAP_CENTER,
   zoom = GLOBAL_MAP_ZOOM,
@@ -329,6 +352,7 @@ export const MaritimeMap: React.FC<MaritimeMapProps> = ({
   onResetView,
   onSelectVessel,
   onSelectSatellite,
+  onSelectTarget,
 }) => {
   const [fitTrigger, setFitTrigger] = React.useState(0);
   const [resetTrigger, setResetTrigger] = React.useState(0);
@@ -613,6 +637,44 @@ export const MaritimeMap: React.FC<MaritimeMapProps> = ({
             </Marker>
           ))}
 
+          {/* Detected Radar Target Candidates (CFAR SAR Output) */}
+          {radarTargets.map((target) => {
+            const isSelected = selectedTargetId === target.detection_id;
+            return (
+              <Marker
+                key={target.detection_id}
+                position={[target.latitude, target.longitude]}
+                icon={createRadarTargetIcon(isSelected)}
+                eventHandlers={{
+                  click: () => onSelectTarget?.(target),
+                }}
+              >
+                <Popup minWidth={230}>
+                  <div className="space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] font-semibold text-yellow-300">
+                        {target.detection_id}
+                      </span>
+                      <span className="rounded border border-yellow-500/40 bg-yellow-950/60 px-1.5 py-0.5 font-mono text-[10px] text-yellow-200">
+                        CFAR CANDIDATE
+                      </span>
+                    </div>
+                    <div className="font-semibold text-slate-100">{target.classification_label}</div>
+                    <div className="grid grid-cols-2 gap-x-2 gap-y-1 border-t border-slate-700/70 pt-1.5 font-mono text-[11px] text-slate-300">
+                      <span>Lat: {target.latitude.toFixed(4)}</span>
+                      <span>Lon: {target.longitude.toFixed(4)}</span>
+                      <span>Peak: {target.peak_backscatter_db} dB</span>
+                      <span>SNR: {target.snr_sigma}&sigma;</span>
+                    </div>
+                    <div className="font-mono text-[10px] text-slate-400">
+                      Area: {target.estimated_area_m2} m&sup2; ({target.pixel_area} px)
+                    </div>
+                  </div>
+                </Popup>
+              </Marker>
+            );
+          })}
+
           {/* Searched Location Marker */}
           {searchedLocation && (
             <Marker
@@ -662,6 +724,12 @@ export const MaritimeMap: React.FC<MaritimeMapProps> = ({
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2.5 w-3.5 rounded-sm border border-cyan-400 bg-cyan-400/20" />
                 Sentinel-1 Footprint (CDSE)
+              </span>
+            )}
+            {radarTargets.length > 0 && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rotate-45 border border-yellow-400 bg-yellow-300" />
+                Radar Target Candidate ({radarTargets.length})
               </span>
             )}
           </div>

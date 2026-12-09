@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 from typing import List
 
 from pydantic import field_validator
@@ -9,7 +10,7 @@ class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
 
     app_name: str = "CoastalShield AI API"
-    app_version: str = "0.3.0-phase3-step1"
+    app_version: str = "0.4.0-phase4"
     environment: str = "development"
     api_prefix: str = "/api"
     host: str = "127.0.0.1"
@@ -26,10 +27,11 @@ class Settings(BaseSettings):
     ais_stream_enabled: bool = False
     ai_agents_enabled: bool = False
 
-    # Copernicus Data Space Ecosystem (CDSE) STAC API configuration
+    # Copernicus Data Space Ecosystem (CDSE) STAC & OData API configuration
     cdse_stac_base_url: str = "https://stac.dataspace.copernicus.eu/v1"
     cdse_stac_collection: str = "sentinel-1-grd"
-    cdse_request_timeout_seconds: float = 20.0
+    cdse_odata_download_url: str = "https://download.dataspace.copernicus.eu/odata/v1"
+    cdse_request_timeout_seconds: float = 25.0
     cdse_token_url: str = (
         "https://identity.dataspace.copernicus.eu/auth/realms/CDSE/protocol/openid-connect/token"
     )
@@ -37,6 +39,16 @@ class Settings(BaseSettings):
     cdse_client_secret: str = ""
     cdse_username: str = ""
     cdse_password: str = ""
+    cdse_s3_endpoint: str = "https://eodata.dataspace.copernicus.eu"
+    cdse_s3_access_key: str = ""
+    cdse_s3_secret_key: str = ""
+
+    # Phase 4 SAR processing configuration
+    satellite_data_dir: str = str(
+        Path(__file__).resolve().parents[2] / "data" / "satellite"
+    )
+    sar_default_polarization: str = "VV"
+    sar_max_overview_dim: int = 1600
 
     model_config = SettingsConfigDict(
         env_file=".env",

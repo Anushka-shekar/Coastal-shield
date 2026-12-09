@@ -10,8 +10,11 @@ import {
   FolderSearch,
   GitBranch,
   Lock,
+  MessageSquare,
   Radio,
+  Satellite,
   ShieldAlert,
+  UserCheck,
   Waves,
 } from "lucide-react";
 import { SampleDataBadge, SampleDataBanner } from "../components/SampleDataBanner";
@@ -25,8 +28,12 @@ interface AgentStepBlueprint {
   id: string;
   role: string;
   stageOrder: string;
-  implementationState: "Input Available (CDSE)" | "Sample Context Only" | "Planned — Not Connected";
-  executionStatus: "Not Executed (Phase 4+)" | "Awaiting Detection Pipeline";
+  implementationState:
+    | "Input Available (CDSE)"
+    | "Sample Context Only"
+    | "Planned — Not Connected";
+  executionStatus: "Catalogue / CFAR Ready" | "Not Executed (Phase 5+)";
+  dataSources: string[];
   icon: React.ComponentType<{ className?: string }>;
   responsibility: string;
   buildInputs: (c: InvestigationCase, v?: VesselObservation | null, cdseOnline?: boolean) => string[];
@@ -36,71 +43,95 @@ interface AgentStepBlueprint {
 
 const AGENT_WORKFLOW_BLUEPRINT: AgentStepBlueprint[] = [
   {
-    id: "AGT-SAT",
-    role: "Satellite Imagery Analyst",
+    id: "STG-01",
+    role: "Satellite Data Ingestion",
     stageOrder: "01",
     implementationState: "Input Available (CDSE)",
-    executionStatus: "Awaiting Detection Pipeline",
-    icon: Eye,
+    executionStatus: "Catalogue / CFAR Ready",
+    dataSources: ["Copernicus CDSE STAC v1", "Sentinel-1 IW GRD Measurement GeoTIFF"],
+    icon: Satellite,
     responsibility:
-      "Inspects real Sentinel-1 SAR scenes (CDSE STAC) to extract vessel detections, wake features, and surface anomalies.",
+      "Queries Sentinel-1 GRD products from CDSE and retrieves VV/VH GeoTIFF measurement rasters for radiometric calibration & CA-CFAR candidate detection.",
     buildInputs: (c, v, cdseOnline) => [
       `Region scope: ${c.region} (${c.macro_region})`,
       cdseOnline
-        ? "Live CDSE STAC v1 sentinel-1-grd catalogue (Implemented)"
+        ? "Live CDSE STAC v1 sentinel-1-grd catalogue (Reachable)"
         : "CDSE STAC v1 sentinel-1-grd catalogue",
-      v ? `Target observation source: ${v.source}` : "SAR scene footprint",
+      v ? `Observation source: ${v.source}` : "Sentinel-1 IW GRD raster bands",
     ],
     plannedOutputs: [
-      "SAR target bounding boxes (Pending Step 2)",
-      "Estimated vessel length & heading (Pending Step 2)",
+      "Radiometrically calibrated dB overview & land mask (Implemented in Satellite Intelligence)",
+      "Georeferenced Radar Target Candidates GeoJSON (Available on processed scenes)",
     ],
     buildEvidence: (c) => [
-      c.evidence_placeholders[0] || "SAR backscatter scene crop (Not yet processed)",
-      "No AI vessel detection has executed on this case.",
+      c.evidence_placeholders[0] || "CDSE STAC footprint + Sentinel-1 GRD measurement metadata",
+      "Automated AI interpretation is not connected on this case view.",
     ],
   },
   {
-    id: "AGT-AIS",
-    role: "AIS Correlation Agent",
+    id: "STG-02",
+    role: "AIS Data Ingestion",
     stageOrder: "02",
     implementationState: "Sample Context Only",
-    executionStatus: "Not Executed (Phase 4+)",
+    executionStatus: "Not Executed (Phase 5+)",
+    dataSources: ["Sample Maritime Vessel Registry (/api/vessels)", "Future Terrestrial/Satellite AIS Feed"],
     icon: Radio,
     responsibility:
-      "Correlates SAR surface contacts against AIS transponder histories to flag dark transits and spoofing gaps.",
+      "Ingests vessel kinematic broadcasts (MMSI, IMO, COG, SOG, timestamp) aligned to the target SAR acquisition window.",
     buildInputs: (c, v) => [
-      `Linked vessel record: ${c.related_vessel_id} (${c.related_vessel_name}) [Sample]`,
-      v ? `Sample MMSI: ${v.mmsi ?? "Not available"} · Status: ${v.status}` : "AIS trajectory window",
+      `Linked sample vessel: ${c.related_vessel_id} (${c.related_vessel_name}) [SAMPLE]`,
+      v ? `Sample MMSI: ${v.mmsi ?? "Not available"} · Speed: ${v.speed_knots} kn` : "AIS time-window query",
     ],
     plannedOutputs: [
-      "SAR-to-AIS match score (Not computed)",
-      "AIS gap interval timeline (Pending)",
+      "Normalized AIS track segments around acquisition timestamp (Planned)",
+      "Transponder gap & blackout intervals (Planned)",
     ],
     buildEvidence: (c, v) => [
       v
-        ? `Sample record status: ${v.status} at (${v.latitude.toFixed(2)}, ${v.longitude.toFixed(2)})`
-        : "Sample vessel correlation context",
+        ? `Sample record (${v.status}) at (${v.latitude.toFixed(2)}, ${v.longitude.toFixed(2)})`
+        : "Sample vessel context only",
       c.evidence_placeholders[1] || "AIS correlation log (Placeholder)",
     ],
   },
   {
-    id: "AGT-ANM",
-    role: "Maritime Anomaly Detection Agent",
+    id: "STG-03",
+    role: "Satellite-AIS Correlation",
     stageOrder: "03",
     implementationState: "Planned — Not Connected",
-    executionStatus: "Not Executed (Phase 4+)",
+    executionStatus: "Not Executed (Phase 5+)",
+    dataSources: ["Stage 01 CFAR Candidates", "Stage 02 AIS Position Interpolation"],
+    icon: Eye,
+    responsibility:
+      "Spatiotemporally matches radar target candidates against interpolated AIS positions to isolate potential uncorrelated / dark vessels.",
+    buildInputs: (c) => [
+      `Case target context: ${c.related_vessel_id} (${c.region})`,
+      "CFAR candidate centroids + azimuth-time dead-reckoning buffer (Planned)",
+    ],
+    plannedOutputs: [
+      "Matched vs. Uncorrelated target partitioning (Not executed)",
+      "Cross-sensor association residuals in meters (Not executed)",
+    ],
+    buildEvidence: () => [
+      "AIS correlation agent is inactive — zero automated dark-vessel verdicts issued.",
+    ],
+  },
+  {
+    id: "STG-04",
+    role: "Maritime Anomaly Assessment",
+    stageOrder: "04",
+    implementationState: "Planned — Not Connected",
+    executionStatus: "Not Executed (Phase 5+)",
+    dataSources: ["Stage 03 Correlation Residuals", "PostGIS EEZ / MPA Boundaries (Planned)"],
     icon: GitBranch,
     responsibility:
-      "Evaluates loitering, dark rendezvous, speed anomalies, and protected zone intrusions against PostGIS spatial rules.",
+      "Evaluates loitering, ship-to-ship rendezvous, spoofing jumps, and protected-zone intrusions against deterministic maritime rules.",
     buildInputs: (c, v) => [
       `Case category: ${c.category} [Sample]`,
       v ? `Sample kinematics: ${v.speed_knots} kn · ${v.heading_deg}°` : "Track kinematics",
-      "PostGIS maritime boundary layers (Planned)",
     ],
     plannedOutputs: [
-      "Behavioral anomaly classification (Pending)",
-      "Explainable spatial rule triggers (Pending)",
+      "Explainable rule-trigger trace (Not executed)",
+      "Anomaly triage rationale for human analyst (Not executed)",
     ],
     buildEvidence: (c) => [
       `Sample case summary: ${c.summary}`,
@@ -108,22 +139,22 @@ const AGENT_WORKFLOW_BLUEPRINT: AgentStepBlueprint[] = [
     ],
   },
   {
-    id: "AGT-ENV",
-    role: "Environmental Risk Agent",
-    stageOrder: "04",
+    id: "STG-05",
+    role: "Environmental Risk Assessment",
+    stageOrder: "05",
     implementationState: "Planned — Not Connected",
-    executionStatus: "Not Executed (Phase 4+)",
+    executionStatus: "Not Executed (Phase 5+)",
+    dataSources: ["Environmental Sample Alerts (/api/environment/alerts)", "Dark-Slick / Met-Ocean Layers (Planned)"],
     icon: Waves,
     responsibility:
-      "Assesses hydrocarbon sheen drift, turbidity plumes, and proximity to sensitive coastal ecosystems.",
+      "Assesses dark-slick radar dampening candidates, bilge discharge risk, and drift proximity to sensitive coastal ecosystems.",
     buildInputs: (c) => [
       `Coastal region: ${c.region}`,
-      "Environmental sample alerts (/api/environment/alerts)",
-      "Met-ocean drift & wind vectors (Planned)",
+      "Environmental sample alerts & met-ocean vectors (Planned)",
     ],
     plannedOutputs: [
-      "Ecological exposure index (Pending)",
-      "12h/24h coastline drift projection (Pending)",
+      "Ecological receptor proximity brief (Not executed)",
+      "12h/24h drift corridor envelope (Not executed)",
     ],
     buildEvidence: (c) => [
       c.category.toLowerCase().includes("pollution") ||
@@ -133,32 +164,37 @@ const AGENT_WORKFLOW_BLUEPRINT: AgentStepBlueprint[] = [
     ],
   },
   {
-    id: "AGT-REP",
-    role: "Investigation and Reporting Agent",
-    stageOrder: "05",
+    id: "STG-06",
+    role: "Intelligence Report Generation",
+    stageOrder: "06",
     implementationState: "Planned — Not Connected",
-    executionStatus: "Not Executed (Phase 4+)",
+    executionStatus: "Not Executed (Phase 5+)",
+    dataSources: ["Validated Stage 01–05 Evidence Bundle", "Human Operator Approval Gate"],
     icon: FileCheck2,
     responsibility:
-      "Assembles verifiable, human-reviewed intelligence briefs with strict citations and zero unverified claims.",
+      "Assembles structured, verifiable intelligence briefs citing product IDs, coordinates, and human sign-off with zero unverified claims.",
     buildInputs: (c) => [
       `Upstream case metadata: ${c.id} (${c.status})`,
-      "Human analyst verification notes (Planned)",
+      "Human analyst verification & approval record (Planned)",
     ],
     plannedOutputs: [
-      "Evidence-backed Markdown/PDF brief (Pending)",
-      "Audit trail of source products (Pending)",
+      "Signed audit-ready Markdown/PDF brief (Not executed)",
+      "Evidence hash & STAC lineage ledger (Not executed)",
     ],
     buildEvidence: (c) => [
       `Assigned unit: ${c.assigned_unit}`,
-      "AI synthesis is disabled — no automated report generated.",
+      "AI report synthesis is disabled — no automated report generated.",
     ],
   },
 ];
 
 export const AiIntelligencePage: React.FC = () => {
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
-  const [expandedAgentId, setExpandedAgentId] = useState<string>("AGT-SAT");
+  const [expandedAgentId, setExpandedAgentId] = useState<string>("STG-01");
+  const [operatorNotes, setOperatorNotes] = useState<string>("");
+  const [operatorGateState, setOperatorGateState] = useState<
+    "Awaiting Pipeline Connection" | "Queued for Analyst Review"
+  >("Awaiting Pipeline Connection");
 
   const casesQuery = useApiQuery(
     (signal) => apiClient.getInvestigations(undefined, signal),
@@ -319,8 +355,8 @@ export const AiIntelligencePage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Horizontal Pipeline Stepper */}
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-5">
+                {/* Horizontal 6-Stage Pipeline Stepper */}
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
                   {AGENT_WORKFLOW_BLUEPRINT.map((agent, idx) => {
                     const Icon = agent.icon;
                     const isFocused = expandedAgentId === agent.id;
@@ -422,6 +458,21 @@ export const AiIntelligencePage: React.FC = () => {
                             >
                               <p className="text-slate-300">{agent.responsibility}</p>
 
+                              <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#152a48] bg-[#0a172b] px-2.5 py-1.5 text-[11px]">
+                                <div>
+                                  <span className="text-slate-400">Sources: </span>
+                                  <span className="font-mono text-slate-200">
+                                    {agent.dataSources.join(" · ")}
+                                  </span>
+                                </div>
+                                <span className="font-mono text-[10px] text-cyan-300">
+                                  Timestamp:{" "}
+                                  {agent.id === "STG-01" && satHealthQuery.data?.reachable
+                                    ? `CDSE STAC (${satHealthQuery.data.latency_ms} ms)`
+                                    : "Not Executed"}
+                                </span>
+                              </div>
+
                               <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                                 <div className="rounded border border-[#152a48] bg-[#0a172b] p-2.5">
                                   <div className="text-[10px] font-semibold uppercase tracking-wider text-cyan-300">
@@ -462,6 +513,62 @@ export const AiIntelligencePage: React.FC = () => {
                       </div>
                     );
                   })}
+                </div>
+
+                {/* Inter-Agent Communication & Human Operator Approval Gate */}
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                  <div className="rounded-md border border-[#172d4d] bg-[#081324] p-3.5 space-y-2 text-xs">
+                    <div className="flex items-center gap-2 font-semibold text-cyan-200">
+                      <MessageSquare className="h-4 w-4 text-cyan-400" />
+                      Inter-Agent Communication Architecture
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-slate-400">
+                      Each stage exchanges typed Pydantic JSON envelopes via an orchestrated state bus rather than free-form chat:
+                    </p>
+                    <ul className="space-y-1 font-mono text-[10px] text-slate-300">
+                      <li>01 &rarr; 03: GeoJSON CFAR target centroids + scene STAC ID</li>
+                      <li>02 &rarr; 03: Interpolated MMSI trajectory windows &amp; gap intervals</li>
+                      <li>03 &rarr; 04/05: Matched/uncorrelated sets (spatial residual &lt; 250 m)</li>
+                      <li>04/05 &rarr; 06: Evidence citations + deterministic rule flags</li>
+                    </ul>
+                  </div>
+
+                  <div className="rounded-md border border-[#172d4d] bg-[#081324] p-3.5 space-y-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-2 font-semibold text-teal-200">
+                        <UserCheck className="h-4 w-4 text-teal-400" />
+                        Operator Approval &amp; Review Concept
+                      </span>
+                      <span className="rounded border border-amber-500/35 bg-amber-950/40 px-2 py-0.5 font-mono text-[10px] text-amber-200">
+                        {operatorGateState}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      No intelligence brief is promoted to official reporting without explicit human-in-the-loop verification against source Sentinel-1 imagery and AIS logs.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        value={operatorNotes}
+                        onChange={(e) => setOperatorNotes(e.target.value)}
+                        placeholder="Add analyst verification note (local UI preview)..."
+                        className="flex-1 min-w-[180px] rounded border border-[#1d365a] bg-[#0a1628] px-2.5 py-1 text-[11px] text-slate-100 placeholder:text-slate-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setOperatorGateState((prev) =>
+                            prev === "Awaiting Pipeline Connection"
+                              ? "Queued for Analyst Review"
+                              : "Awaiting Pipeline Connection"
+                          )
+                        }
+                        className="rounded border border-teal-500/40 bg-[#0d2834] px-2.5 py-1 text-[11px] font-medium text-teal-200 transition hover:bg-[#123848]"
+                      >
+                        Toggle Gate Preview
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
                 <div className="flex items-start gap-2.5 rounded-md border border-dashed border-[#24416b] bg-[#081324] p-3 text-xs text-slate-400">
