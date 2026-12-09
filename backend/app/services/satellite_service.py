@@ -59,10 +59,10 @@ def validate_bbox_and_dates(
             status_code=422,
             detail="Latitude bounds (south, north) must be between -90 and 90.",
         )
-    if west >= east:
+    if west == east:
         raise HTTPException(
             status_code=422,
-            detail="Invalid bounding box: 'west' longitude must be strictly less than 'east' longitude.",
+            detail="Invalid bounding box: 'west' and 'east' longitudes cannot be equal.",
         )
     if south >= north:
         raise HTTPException(

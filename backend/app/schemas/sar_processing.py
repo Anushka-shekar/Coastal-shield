@@ -3,6 +3,20 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field
 
 
+FailureReason = Literal[
+    "missing_credentials",
+    "invalid_credentials",
+    "expired_token",
+    "access_denied",
+    "product_unavailable",
+    "cog_asset_unavailable",
+    "download_failure",
+    "invalid_raster",
+    "unsupported_polarization",
+    "pipeline_error",
+]
+
+
 class SarProcessingRequest(BaseModel):
     scene_id: str = Field(..., min_length=5, description="CDSE Sentinel-1 STAC item ID")
     polarization: Literal["VV", "VH"] = Field(
@@ -57,6 +71,8 @@ class SarRasterMetadata(BaseModel):
     approx_pixel_spacing_m: float
     bounds_wgs84: list[float]
     nodata_value: Optional[float] = None
+    dtype: Optional[str] = None
+    valid_pixel_ratio: Optional[float] = None
     radiometric_calibration: str
     retrieval_method: str
     bytes_on_disk: int
@@ -101,6 +117,7 @@ class SarProcessingJob(BaseModel):
     created_at: str
     updated_at: str
     completed_at: Optional[str] = None
+    failure_reason: Optional[FailureReason] = None
     error_message: Optional[str] = None
     auth_required_reason: Optional[str] = None
     raster_metadata: Optional[SarRasterMetadata] = None

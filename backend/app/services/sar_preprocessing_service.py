@@ -12,7 +12,29 @@ from rasterio.warp import transform_bounds
 from scipy.ndimage import binary_dilation, label
 
 from app.core.config import get_settings
-from app.schemas.sar_processing import SarRasterMetadata
+from app.schemas.sar_processing import FailureReason, SarRasterMetadata
+
+
+class RasterValidationError(Exception):
+    """Raised when a retrieved measurement file fails pre-processing validation."""
+
+    def __init__(
+        self, message: str, failure_reason: FailureReason = "invalid_raster"
+    ) -> None:
+        super().__init__(message)
+        self.message = message
+        self.failure_reason = failure_reason
+
+
+@dataclass
+class ValidatedRasterSummary:
+    width: int
+    height: int
+    dtype: str
+    crs_summary: str
+    nodata_value: Optional[float]
+    valid_pixel_ratio: float
+    polarization: str
 
 
 @dataclass
@@ -41,6 +63,93 @@ def _normalize_to_uint8(arr: np.ndarray, valid: np.ndarray, low_pct: float = 2.0
     scaled = np.clip((arr - lo) / (hi - lo), 0.0, 1.0)
     out[valid] = (scaled[valid] * 255.0).astype(np.uint8)
     return out
+
+
+def validate_sar_raster(
+    raster_path: Path,
+    polarization: str,
+    expected_polarizations: list[str],
+) -> ValidatedRasterSummary:
+    """
+    Validate raster integrity, CRS/GCP georeferencing, dtype, valid pixels,
+    and polarization consistency prior to SAR preprocessing & CFAR.
+    """
+    pol_upper = polarization.upper()
+    avail_upper = [p.upper() for p in expected_polarizations if p]
+    if avail_upper and pol_upper not in avail_upper:
+        raise RasterValidationError(
+            f"Requested {pol_upper} polarization is unsupported for this product (available: {', '.join(avail_upper)}).",
+            failure_reason="unsupported_polarization",
+        )
+
+    other_pol = "vh" if pol_upper == "VV" else "vv"
+    fname_lower = raster_path.name.lower()
+    if f"-{other_pol}-" in fname_lower or fname_lower.startswith(f"{other_pol}_"):
+        raise RasterValidationError(
+            f"File '{raster_path.name}' appears to hold {other_pol.upper()} band rather than requested {pol_upper}.",
+            failure_reason="unsupported_polarization",
+        )
+
+    if not raster_path.exists() or raster_path.stat().st_size < 1024:
+        raise RasterValidationError(
+            f"Measurement raster '{raster_path.name}' is missing or empty.",
+            failure_reason="invalid_raster",
+        )
+
+    try:
+        with rasterio.open(raster_path) as src:
+            if src.width <= 0 or src.height <= 0 or src.count < 1:
+                raise RasterValidationError(
+                    f"Raster '{raster_path.name}' has invalid dimensions ({src.width}x{src.height}, bands={src.count}).",
+                    failure_reason="invalid_raster",
+                )
+
+            gcps, gcp_crs = src.get_gcps()
+            if src.crs is not None:
+                crs_summary = str(src.crs)
+            elif gcps and len(gcps) >= 3 and gcp_crs is not None:
+                crs_summary = f"{gcp_crs} ({len(gcps)} GCPs)"
+            else:
+                raise RasterValidationError(
+                    f"Raster '{raster_path.name}' has neither CRS geotransform nor GCPs.",
+                    failure_reason="invalid_raster",
+                )
+
+            dtype_str = str(src.dtypes[0]) if src.dtypes else "unknown"
+            nodata_val = float(src.nodata) if src.nodata is not None else None
+
+            # Inspect a fast overview window to guarantee valid finite backscatter values exist
+            probe_w = min(src.width, 512)
+            probe_h = max(1, int(round(src.height * (probe_w / float(src.width)))))
+            sample = src.read(1, out_shape=(probe_h, probe_w), resampling=Resampling.nearest).astype(np.float32)
+
+            valid = np.isfinite(sample) & (sample > 0.0)
+            if nodata_val is not None:
+                valid &= sample != nodata_val
+            valid_ratio = float(np.mean(valid)) if sample.size > 0 else 0.0
+
+            if valid_ratio <= 0.005:
+                raise RasterValidationError(
+                    f"Raster '{raster_path.name}' contains virtually no valid backscatter pixels ({valid_ratio * 100:.2f}% finite non-nodata).",
+                    failure_reason="invalid_raster",
+                )
+
+            return ValidatedRasterSummary(
+                width=src.width,
+                height=src.height,
+                dtype=dtype_str,
+                crs_summary=crs_summary,
+                nodata_value=nodata_val,
+                valid_pixel_ratio=round(valid_ratio, 4),
+                polarization=pol_upper,
+            )
+    except RasterValidationError:
+        raise
+    except Exception as exc:
+        raise RasterValidationError(
+            f"Rasterio failed to open '{raster_path.name}': {exc}",
+            failure_reason="invalid_raster",
+        ) from exc
 
 
 def preprocess_sar_raster(
@@ -125,11 +234,13 @@ def preprocess_sar_raster(
 
         full_width = src.width
         full_height = src.height
+        raster_dtype = str(src.dtypes[0]) if src.dtypes else "unknown"
 
     # Invalid / zero / nodata pixel mask
     valid_mask = np.isfinite(dn_raw) & (dn_raw > 0.0)
     if nodata_val is not None:
         valid_mask &= dn_raw != nodata_val
+    valid_ratio = round(float(np.mean(valid_mask)) if dn_raw.size > 0 else 0.0, 4)
 
     # Radiometric conversion: Sentinel-1 Level-1 GRD amplitude DN -> relative intensity (DN^2) -> dB
     intensity = np.square(np.maximum(dn_raw, 0.0), dtype=np.float32)
@@ -181,6 +292,8 @@ def preprocess_sar_raster(
         approx_pixel_spacing_m=approx_spacing_m,
         bounds_wgs84=bounds_wgs84,
         nodata_value=nodata_val,
+        dtype=raster_dtype,
+        valid_pixel_ratio=valid_ratio,
         radiometric_calibration=(
             f"{polarization.upper()} GRD amplitude DN -> relative intensity (DN^2) dB"
         ),

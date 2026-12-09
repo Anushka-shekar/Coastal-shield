@@ -49,9 +49,14 @@ class Settings(BaseSettings):
     )
     sar_default_polarization: str = "VV"
     sar_max_overview_dim: int = 1600
+    allow_open_archive_fallback: bool = True
+    planetary_computer_stac_url: str = "https://planetarycomputer.microsoft.com/api/stac/v1"
+    planetary_computer_sas_url: str = (
+        "https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-grd"
+    )
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(str(Path(__file__).resolve().parents[2] / ".env"), ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
     )

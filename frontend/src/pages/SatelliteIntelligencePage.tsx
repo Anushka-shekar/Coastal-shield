@@ -15,6 +15,7 @@ import {
   Lock,
   Play,
   Radio,
+  RotateCcw,
   Satellite,
   Search,
   ShieldAlert,
@@ -53,14 +54,74 @@ const SATELLITE_REGION_PRESETS: SatelliteRegionPreset[] = [
   { label: "Arctic / Barents Sea", bbox: [22.0, 70.0, 32.0, 74.0], center: [72.0, 27.0], zoom: 5 },
 ];
 
+interface BboxValidationResult {
+  valid: boolean;
+  bbox?: [number, number, number, number];
+  crossesAntimeridian?: boolean;
+  error?: string;
+}
+
+function validateBoundingBox(
+  wStr: string,
+  sStr: string,
+  eStr: string,
+  nStr: string
+): BboxValidationResult {
+  const w = Number.parseFloat(wStr);
+  const s = Number.parseFloat(sStr);
+  const e = Number.parseFloat(eStr);
+  const n = Number.parseFloat(nStr);
+
+  if ([w, s, e, n].some((val) => !Number.isFinite(val))) {
+    return {
+      valid: false,
+      error: "Bounding box coordinates (west, south, east, north) must be valid numbers.",
+    };
+  }
+  if (w < -180 || w > 180 || e < -180 || e > 180) {
+    return {
+      valid: false,
+      error: "Longitude values (west, east) must be between -180 and 180 degrees.",
+    };
+  }
+  if (s < -90 || s > 90 || n < -90 || n > 90) {
+    return {
+      valid: false,
+      error: "Latitude values (south, north) must be between -90 and 90 degrees.",
+    };
+  }
+  if (s >= n) {
+    return {
+      valid: false,
+      error: "Invalid bounding box order: South latitude must be strictly less than North latitude.",
+    };
+  }
+  if (w === e) {
+    return {
+      valid: false,
+      error: "Invalid bounding box: West and East longitudes cannot be equal.",
+    };
+  }
+
+  return {
+    valid: true,
+    bbox: [w, s, e, n],
+    crossesAntimeridian: w > e,
+  };
+}
+
 export const SatelliteIntelligencePage: React.FC = () => {
   const [selectedPreset, setSelectedPreset] = useState<string>(
+    SATELLITE_REGION_PRESETS[0].label
+  );
+  const [lastPresetLabel, setLastPresetLabel] = useState<string>(
     SATELLITE_REGION_PRESETS[0].label
   );
   const [west, setWest] = useState<string>(String(SATELLITE_REGION_PRESETS[0].bbox[0]));
   const [south, setSouth] = useState<string>(String(SATELLITE_REGION_PRESETS[0].bbox[1]));
   const [east, setEast] = useState<string>(String(SATELLITE_REGION_PRESETS[0].bbox[2]));
   const [north, setNorth] = useState<string>(String(SATELLITE_REGION_PRESETS[0].bbox[3]));
+  const [coordError, setCoordError] = useState<string | null>(null);
   const [startDate, setStartDate] = useState<string>("2026-12-01");
   const [endDate, setEndDate] = useState<string>("2026-12-08");
   const [limit, setLimit] = useState<number>(10);
@@ -163,31 +224,92 @@ export const SatelliteIntelligencePage: React.FC = () => {
   }, []);
 
   const handlePresetChange = (label: string) => {
-    setSelectedPreset(label);
+    setCoordError(null);
+    if (label === "Custom Bounding Box") {
+      setSelectedPreset("Custom Bounding Box");
+      return;
+    }
     const preset = SATELLITE_REGION_PRESETS.find((p) => p.label === label);
     if (!preset) return;
+    setSelectedPreset(preset.label);
+    setLastPresetLabel(preset.label);
     setWest(String(preset.bbox[0]));
     setSouth(String(preset.bbox[1]));
     setEast(String(preset.bbox[2]));
     setNorth(String(preset.bbox[3]));
+    void executeSearch({
+      w: preset.bbox[0],
+      s: preset.bbox[1],
+      e: preset.bbox[2],
+      n: preset.bbox[3],
+      sd: startDate,
+      ed: endDate,
+      lim: limit,
+    });
+  };
+
+  const handleCoordinateChange = (
+    field: "west" | "south" | "east" | "north",
+    value: string
+  ) => {
+    const nextW = field === "west" ? value : west;
+    const nextS = field === "south" ? value : south;
+    const nextE = field === "east" ? value : east;
+    const nextN = field === "north" ? value : north;
+
+    if (field === "west") setWest(value);
+    if (field === "south") setSouth(value);
+    if (field === "east") setEast(value);
+    if (field === "north") setNorth(value);
+
+    const validation = validateBoundingBox(nextW, nextS, nextE, nextN);
+    setCoordError(validation.valid ? null : (validation.error ?? null));
+
+    const refPreset = SATELLITE_REGION_PRESETS.find((p) => p.label === lastPresetLabel);
+    if (refPreset && validation.bbox) {
+      const [rw, rs, re, rn] = refPreset.bbox;
+      const [cw, cs, ce, cn] = validation.bbox;
+      const matchesRef =
+        Math.abs(cw - rw) < 1e-6 &&
+        Math.abs(cs - rs) < 1e-6 &&
+        Math.abs(ce - re) < 1e-6 &&
+        Math.abs(cn - rn) < 1e-6;
+      setSelectedPreset(matchesRef ? refPreset.label : "Custom Bounding Box");
+    } else {
+      setSelectedPreset("Custom Bounding Box");
+    }
+  };
+
+  const handleResetToPreset = () => {
+    const preset =
+      SATELLITE_REGION_PRESETS.find((p) => p.label === lastPresetLabel) ??
+      SATELLITE_REGION_PRESETS[0];
+    setSelectedPreset(preset.label);
+    setWest(String(preset.bbox[0]));
+    setSouth(String(preset.bbox[1]));
+    setEast(String(preset.bbox[2]));
+    setNorth(String(preset.bbox[3]));
+    setCoordError(null);
+    void executeSearch({
+      w: preset.bbox[0],
+      s: preset.bbox[1],
+      e: preset.bbox[2],
+      n: preset.bbox[3],
+      sd: startDate,
+      ed: endDate,
+      lim: limit,
+    });
   };
 
   const handleSubmitSearch = (event: React.FormEvent) => {
     event.preventDefault();
-    const w = Number.parseFloat(west);
-    const s = Number.parseFloat(south);
-    const e = Number.parseFloat(east);
-    const n = Number.parseFloat(north);
-
-    if ([w, s, e, n].some((val) => Number.isNaN(val))) {
-      setSearchState({
-        data: null,
-        loading: false,
-        error: "Bounding box coordinates (west, south, east, north) must be valid numbers.",
-      });
+    const validation = validateBoundingBox(west, south, east, north);
+    if (!validation.valid || !validation.bbox) {
+      setCoordError(validation.error ?? "Invalid bounding box coordinates.");
       return;
     }
-
+    setCoordError(null);
+    const [w, s, e, n] = validation.bbox;
     void executeSearch({ w, s, e, n, sd: startDate, ed: endDate, lim: limit });
   };
 
@@ -332,28 +454,23 @@ export const SatelliteIntelligencePage: React.FC = () => {
     });
   }, [rawObservations, missionFilter, orbitFilter, idFilter]);
 
-  const activeBbox = useMemo<[number, number, number, number] | null>(() => {
-    const w = Number.parseFloat(west);
-    const s = Number.parseFloat(south);
-    const e = Number.parseFloat(east);
-    const n = Number.parseFloat(north);
-    if ([w, s, e, n].some((v) => Number.isNaN(v)) || w >= e || s >= n) {
-      return null;
-    }
-    return [w, s, e, n];
-  }, [west, south, east, north]);
+  const bboxValidation = useMemo(
+    () => validateBoundingBox(west, south, east, north),
+    [west, south, east, north]
+  );
+  const activeBbox = bboxValidation.valid ? (bboxValidation.bbox ?? null) : null;
 
   const mapViewport = useMemo(() => {
     if (selectedObs && selectedObs.bbox.length === 4) {
       const [w, s, e, n] = selectedObs.bbox;
-      return { center: [(s + n) / 2, (w + e) / 2] as [number, number], zoom: 7 };
+      const lonMid = w > e ? (((w + e + 360) / 2 + 180) % 360) - 180 : (w + e) / 2;
+      return { center: [(s + n) / 2, lonMid] as [number, number], zoom: 7 };
     }
     if (activeBbox) {
+      const [w, s, e, n] = activeBbox;
+      const lonMid = w > e ? (((w + e + 360) / 2 + 180) % 360) - 180 : (w + e) / 2;
       return {
-        center: [
-          (activeBbox[1] + activeBbox[3]) / 2,
-          (activeBbox[0] + activeBbox[2]) / 2,
-        ] as [number, number],
+        center: [(s + n) / 2, lonMid] as [number, number],
         zoom: 6,
       };
     }
@@ -376,49 +493,69 @@ export const SatelliteIntelligencePage: React.FC = () => {
     }
     return [
       {
-        key: "scene_selected",
-        label: "1. Scene selected",
-        status: selectedObs ? ("completed" as const) : ("pending" as const),
-        detail: selectedObs ? selectedObs.id : "Select a scene from results",
+        key: "catalogue_search",
+        label: "1. Catalogue search",
+        status: searchState.data ? ("completed" as const) : ("pending" as const),
+        detail: searchState.data
+          ? `${searchState.data.count} Sentinel-1 scenes`
+          : "Ready",
         timestamp: null,
       },
       {
-        key: "grd_retrieval",
-        label: "2. GRD data retrieval",
+        key: "product_selection",
+        label: "2. Product selection",
+        status: selectedObs ? ("completed" as const) : ("pending" as const),
+        detail: selectedObs
+          ? `${selectedObs.mission} (${selectedObs.polarizations.join("/") || polarization})`
+          : "Select a scene",
+        timestamp: null,
+      },
+      {
+        key: "authentication",
+        label: "3. Authentication",
+        status: "pending" as const,
+        detail: healthQuery.data?.oauth_credentials_configured
+          ? "CDSE credentials configured"
+          : "CDSE env unset (checks public COG archive)",
+        timestamp: null,
+      },
+      {
+        key: "measurement_retrieval",
+        label: "4. Measurement retrieval",
         status: "pending" as const,
         detail: "Waiting for operator trigger",
         timestamp: null,
       },
       {
-        key: "preprocessing",
-        label: "3. Preprocessing (dB + Land Mask)",
+        key: "raster_validation",
+        label: "5. Raster validation",
         status: "pending" as const,
-        detail: "Pending",
+        detail: "Awaiting measurement TIFF",
+        timestamp: null,
+      },
+      {
+        key: "sar_preprocessing",
+        label: "6. SAR preprocessing",
+        status: "pending" as const,
+        detail: "Blocked until raster validated",
         timestamp: null,
       },
       {
         key: "cfar_detection",
-        label: "4. Vessel candidate detection (CFAR)",
+        label: "7. CA-CFAR detection",
         status: "pending" as const,
         detail: "Pending",
         timestamp: null,
       },
       {
         key: "georeferencing",
-        label: "5. Georeferencing & GeoJSON",
+        label: "8. Georeferencing",
         status: "pending" as const,
         detail: "Pending",
         timestamp: null,
       },
-      {
-        key: "results_ready",
-        label: "6. Detection results",
-        status: "pending" as const,
-        detail: "Not yet executed",
-        timestamp: null,
-      },
     ];
-  }, [activeJob, selectedObs]);
+  }, [activeJob, selectedObs, searchState.data, polarization, healthQuery.data]);
 
   const activeJobRunning =
     startingJob || activeJob?.status === "queued" || activeJob?.status === "running";
@@ -506,13 +643,24 @@ export const SatelliteIntelligencePage: React.FC = () => {
       >
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
           <div>
-            <label
-              htmlFor="sat-region-preset"
-              className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-slate-400"
-            >
-              <Satellite className="h-3.5 w-3.5 text-cyan-400" />
-              Global Region Preset
-            </label>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label
+                htmlFor="sat-region-preset"
+                className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400"
+              >
+                <Satellite className="h-3.5 w-3.5 text-cyan-400" />
+                Global Region Preset
+              </label>
+              <button
+                type="button"
+                onClick={handleResetToPreset}
+                className="inline-flex items-center gap-1 text-[10px] font-medium text-cyan-300 transition hover:text-cyan-200"
+                title={`Reset coordinates to ${lastPresetLabel}`}
+              >
+                <RotateCcw className="h-3 w-3" />
+                Reset to Preset
+              </button>
+            </div>
             <select
               id="sat-region-preset"
               value={selectedPreset}
@@ -593,10 +741,7 @@ export const SatelliteIntelligencePage: React.FC = () => {
               id="bbox-west"
               type="text"
               value={west}
-              onChange={(e) => {
-                setWest(e.target.value);
-                setSelectedPreset("Custom Bounding Box");
-              }}
+              onChange={(e) => handleCoordinateChange("west", e.target.value)}
               className="w-full rounded-md border border-[#1d365a] bg-[#081324] px-2.5 py-1.5 font-mono text-xs text-slate-100 focus:border-cyan-500/60 focus:outline-none"
             />
           </div>
@@ -608,10 +753,7 @@ export const SatelliteIntelligencePage: React.FC = () => {
               id="bbox-south"
               type="text"
               value={south}
-              onChange={(e) => {
-                setSouth(e.target.value);
-                setSelectedPreset("Custom Bounding Box");
-              }}
+              onChange={(e) => handleCoordinateChange("south", e.target.value)}
               className="w-full rounded-md border border-[#1d365a] bg-[#081324] px-2.5 py-1.5 font-mono text-xs text-slate-100 focus:border-cyan-500/60 focus:outline-none"
             />
           </div>
@@ -623,10 +765,7 @@ export const SatelliteIntelligencePage: React.FC = () => {
               id="bbox-east"
               type="text"
               value={east}
-              onChange={(e) => {
-                setEast(e.target.value);
-                setSelectedPreset("Custom Bounding Box");
-              }}
+              onChange={(e) => handleCoordinateChange("east", e.target.value)}
               className="w-full rounded-md border border-[#1d365a] bg-[#081324] px-2.5 py-1.5 font-mono text-xs text-slate-100 focus:border-cyan-500/60 focus:outline-none"
             />
           </div>
@@ -638,10 +777,7 @@ export const SatelliteIntelligencePage: React.FC = () => {
               id="bbox-north"
               type="text"
               value={north}
-              onChange={(e) => {
-                setNorth(e.target.value);
-                setSelectedPreset("Custom Bounding Box");
-              }}
+              onChange={(e) => handleCoordinateChange("north", e.target.value)}
               className="w-full rounded-md border border-[#1d365a] bg-[#081324] px-2.5 py-1.5 font-mono text-xs text-slate-100 focus:border-cyan-500/60 focus:outline-none"
             />
           </div>
@@ -657,6 +793,21 @@ export const SatelliteIntelligencePage: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {(coordError || bboxValidation.crossesAntimeridian) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
+            {coordError ? (
+              <span className="inline-flex items-center gap-1.5 text-rose-300">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                {coordError}
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded border border-cyan-500/35 bg-cyan-950/40 px-2 py-0.5 font-mono text-[10px] text-cyan-200">
+                Antimeridian-Crossing Bounding Box Supported (west &gt; east)
+              </span>
+            )}
+          </div>
+        )}
       </form>
 
       {/* Honest Error State */}
@@ -839,7 +990,10 @@ export const SatelliteIntelligencePage: React.FC = () => {
                               {stage.label}
                             </span>
                           </div>
-                          <span className="shrink-0 truncate max-w-[175px] font-mono text-[10px] text-slate-400">
+                          <span
+                            title={stage.detail ?? stage.status}
+                            className="shrink-0 truncate max-w-[215px] font-mono text-[10px] text-slate-400"
+                          >
                             {stage.detail ?? stage.status}
                           </span>
                         </div>
@@ -848,9 +1002,16 @@ export const SatelliteIntelligencePage: React.FC = () => {
 
                     {(jobStartError || (activeJob?.status === "failed" && activeJob.scene_id === selectedObs.id)) && (
                       <div className="rounded border border-rose-500/40 bg-rose-950/35 p-2.5 text-[11px] text-rose-200">
-                        <div className="flex items-center gap-1.5 font-semibold text-rose-300">
-                          <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-                          GRD Processing Blocked / Failed
+                        <div className="flex flex-wrap items-center justify-between gap-2 font-semibold text-rose-300">
+                          <span className="inline-flex items-center gap-1.5">
+                            <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+                            SAR Pipeline Failed
+                          </span>
+                          {activeJob?.failure_reason && (
+                            <span className="rounded border border-rose-500/45 bg-rose-950/70 px-1.5 py-0.5 font-mono text-[10px] uppercase text-rose-200">
+                              {activeJob.failure_reason.replace(/_/g, " ")}
+                            </span>
+                          )}
                         </div>
                         <p className="mt-1 text-rose-200/90">
                           {jobStartError ||

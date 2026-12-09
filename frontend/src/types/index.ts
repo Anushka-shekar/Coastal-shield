@@ -345,6 +345,18 @@ export interface PipelineStageStatus {
   timestamp: string | null;
 }
 
+export type SarFailureReason =
+  | "missing_credentials"
+  | "invalid_credentials"
+  | "expired_token"
+  | "access_denied"
+  | "product_unavailable"
+  | "cog_asset_unavailable"
+  | "download_failure"
+  | "invalid_raster"
+  | "unsupported_polarization"
+  | "pipeline_error";
+
 export interface SarRasterMetadata {
   filename: string;
   polarization: string;
@@ -356,6 +368,8 @@ export interface SarRasterMetadata {
   approx_pixel_spacing_m: number;
   bounds_wgs84: number[];
   nodata_value: number | null;
+  dtype?: string | null;
+  valid_pixel_ratio?: number | null;
   radiometric_calibration: string;
   retrieval_method: string;
   bytes_on_disk: number;
@@ -398,6 +412,7 @@ export interface SarProcessingJob {
   created_at: string;
   updated_at: string;
   completed_at: string | null;
+  failure_reason?: SarFailureReason | null;
   error_message: string | null;
   auth_required_reason: string | null;
   raster_metadata: SarRasterMetadata | null;

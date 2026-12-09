@@ -462,12 +462,15 @@ export const MaritimeMap: React.FC<MaritimeMapProps> = ({
             url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
 
-          {/* Active Satellite Search Bounding Box */}
+          {/* Active Satellite Search Bounding Box (supports antimeridian wrap) */}
           {searchBbox && (
             <Rectangle
               bounds={[
                 [searchBbox[1], searchBbox[0]],
-                [searchBbox[3], searchBbox[2]],
+                [
+                  searchBbox[3],
+                  searchBbox[0] > searchBbox[2] ? searchBbox[2] + 360 : searchBbox[2],
+                ],
               ]}
               pathOptions={{
                 color: "#38bdf8",
