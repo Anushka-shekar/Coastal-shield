@@ -29,9 +29,11 @@ import type {
 
 const STATUS_BADGE_CLASS: Record<CorrelationStatus, string> = {
   MATCHED: "border-emerald-500/45 bg-emerald-950/50 text-emerald-300",
-  UNMATCHED: "border-rose-500/45 bg-rose-950/50 text-rose-300",
+  UNMATCHED_WITH_AIS_COVERAGE: "border-rose-500/45 bg-rose-950/50 text-rose-300",
   AMBIGUOUS: "border-amber-500/45 bg-amber-950/50 text-amber-300",
   INSUFFICIENT_DATA: "border-slate-500/45 bg-slate-800/60 text-slate-300",
+  PROVIDER_COVERAGE_MISMATCH: "border-purple-500/45 bg-purple-950/50 text-purple-300",
+  AIS_DATA_UNAVAILABLE: "border-slate-500/45 bg-slate-900/80 text-slate-400",
 };
 
 const AIS_REGION_BBOX_PRESETS: Array<{
@@ -53,6 +55,12 @@ const AIS_REGION_BBOX_PRESETS: Array<{
     zoom: 6,
   },
   {
+    label: "Arabian Sea (Mumbai / Gulf of Khambhat)",
+    bbox: [69.4, 19.62, 72.13, 21.57],
+    center: [20.6, 70.75],
+    zoom: 7,
+  },
+  {
     label: "Strait of Malacca",
     bbox: [100.0, 1.0, 103.85, 5.15],
     center: [2.8, 101.9],
@@ -65,6 +73,26 @@ const AIS_REGION_BBOX_PRESETS: Array<{
     zoom: 7,
   },
 ];
+
+function boxesIntersect(a: number[], b: number[]): boolean {
+  if (a.length !== 4 || b.length !== 4) return false;
+  const [wa, sa, ea, na] = a;
+  const [wb, sb, eb, nb] = b;
+  if (na < sb || nb < sa) return false;
+  const lonInts = (w: number, e: number): [number, number][] =>
+    w <= e ? [[w, e]] : [[w, 180], [-180, e]];
+  for (const [w1, e1] of lonInts(wa, ea)) {
+    for (const [w2, e2] of lonInts(wb, eb)) {
+      if (!(e1 < w2 || e2 < w1)) return true;
+    }
+  }
+  return false;
+}
+
+function formatBbox(b: number[] | undefined | null): string {
+  if (!b || b.length !== 4) return "N/A";
+  return `${b[0].toFixed(2)}°..${b[2].toFixed(2)}° lon, ${b[1].toFixed(2)}°..${b[3].toFixed(2)}° lat`;
+}
 
 export const AisCorrelationPage: React.FC = () => {
   const providersQuery = useApiQuery((signal) => apiClient.getAisProviders(signal), []);
@@ -83,7 +111,6 @@ export const AisCorrelationPage: React.FC = () => {
   const [maxTimeDiffMin, setMaxTimeDiffMin] = useState<number>(90);
   const [useDeadReckoning, setUseDeadReckoning] = useState<boolean>(true);
 
-  // Filters on results table
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [searchText, setSearchText] = useState<string>("");
   const [activeTab, setActiveTab] = useState<"correlation" | "ais">("correlation");
@@ -107,17 +134,21 @@ export const AisCorrelationPage: React.FC = () => {
     [completedJobs, selectedJobId]
   );
 
+  const selectedSceneBounds = useMemo<[number, number, number, number] | null>(() => {
+    const b = activeJob?.raster_metadata?.bounds_wgs84;
+    if (b && b.length === 4) return [b[0], b[1], b[2], b[3]];
+    if (corrResult?.scene_bbox?.length === 4) {
+      return corrResult.scene_bbox as [number, number, number, number];
+    }
+    return null;
+  }, [activeJob, corrResult]);
+
   const activeBbox = useMemo<[number, number, number, number] | null>(() => {
     if (regionPreset === "Use Selected SAR Scene Bounds") {
-      const b = activeJob?.raster_metadata?.bounds_wgs84;
-      if (b && b.length === 4) return [b[0], b[1], b[2], b[3]];
-      if (corrResult?.scene_bbox?.length === 4) {
-        return corrResult.scene_bbox as [number, number, number, number];
-      }
-      return AIS_REGION_BBOX_PRESETS[0].bbox;
+      return selectedSceneBounds ?? AIS_REGION_BBOX_PRESETS[0].bbox;
     }
     return AIS_REGION_BBOX_PRESETS.find((p) => p.label === regionPreset)?.bbox ?? null;
-  }, [regionPreset, activeJob, corrResult]);
+  }, [regionPreset, selectedSceneBounds]);
 
   const mapViewport = useMemo(() => {
     if (activeBbox) {
@@ -137,6 +168,16 @@ export const AisCorrelationPage: React.FC = () => {
     [providersQuery.data, provider]
   );
 
+  const liveCoverageCompatible = useMemo(() => {
+    if (!activeProviderMeta || !activeBbox) return true;
+    return boxesIntersect(activeBbox, activeProviderMeta.coverage_bbox);
+  }, [activeProviderMeta, activeBbox]);
+
+  const sarCoverageCompatible = useMemo(() => {
+    if (!activeProviderMeta || !selectedSceneBounds) return true;
+    return boxesIntersect(selectedSceneBounds, activeProviderMeta.coverage_bbox);
+  }, [activeProviderMeta, selectedSceneBounds]);
+
   const handleFetchAis = async () => {
     const bbox = activeBbox ?? AIS_REGION_BBOX_PRESETS[1].bbox;
     setFetchingAis(true);
@@ -152,8 +193,8 @@ export const AisCorrelationPage: React.FC = () => {
       });
       setAisBatch(res);
       setActiveTab("ais");
-      if (res.status === "provider_not_configured" || res.status === "error") {
-        setActionError(res.error_detail ?? "AIS provider failed to return vessel positions.");
+      if (res.status !== "ok") {
+        setActionError(res.error_detail ?? "AIS provider could not supply vessel positions for this region.");
       }
     } catch (err: unknown) {
       setActionError(err instanceof Error ? err.message : "Failed to fetch live AIS data.");
@@ -171,13 +212,18 @@ export const AisCorrelationPage: React.FC = () => {
     setActionError(null);
     setSelectedTarget(null);
     try {
+      // Only reuse pre-fetched batch if same provider AND geographically compatible with SAR scene
+      const canReuseBatch =
+        aisBatch &&
+        aisBatch.provider === provider &&
+        aisBatch.status === "ok" &&
+        selectedSceneBounds &&
+        boxesIntersect(selectedSceneBounds, aisBatch.bbox);
+
       const res = await apiClient.correlateSarAndAis({
         sar_job_id: selectedJobId,
         provider,
-        ais_batch_id:
-          aisBatch && aisBatch.provider === provider && aisBatch.status === "ok"
-            ? aisBatch.batch_id
-            : undefined,
+        ais_batch_id: canReuseBatch ? aisBatch.batch_id : undefined,
         max_distance_km: maxDistanceKm,
         max_time_diff_minutes: maxTimeDiffMin,
         use_dead_reckoning: useDeadReckoning,
@@ -187,9 +233,7 @@ export const AisCorrelationPage: React.FC = () => {
       setActiveTab("correlation");
       historyQuery.refetch();
     } catch (err: unknown) {
-      setActionError(
-        err instanceof Error ? err.message : "SAR–AIS correlation failed."
-      );
+      setActionError(err instanceof Error ? err.message : "SAR–AIS correlation failed.");
     } finally {
       setCorrelating(false);
     }
@@ -230,6 +274,12 @@ export const AisCorrelationPage: React.FC = () => {
     });
   }, [corrResult, statusFilter, searchText]);
 
+  const notEvaluatedCount = corrResult
+    ? corrResult.summary.provider_coverage_mismatch +
+      corrResult.summary.ais_data_unavailable +
+      corrResult.summary.insufficient_data
+    : 0;
+
   return (
     <div className="space-y-5">
       {/* Header */}
@@ -239,19 +289,19 @@ export const AisCorrelationPage: React.FC = () => {
             AIS Integration &amp; Satellite–AIS Correlation Engine
           </h1>
           <p className="mt-0.5 text-xs text-slate-400">
-            Spatiotemporal matching of real Phase 4 Sentinel-1 SAR candidates against legitimate live AIS transmissions with transparent confidence scoring.
+            Regional coverage validation, AIS data quality filtering, and explainable SAR-to-AIS spatial/temporal correlation.
           </p>
         </div>
 
         <span className="inline-flex items-center gap-1.5 rounded border border-cyan-500/35 bg-cyan-950/50 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-cyan-300">
           <GitCompareArrows className="h-3.5 w-3.5" />
-          PHASE 5 · LIVE AIS &amp; SAR CORRELATION
+          PHASE 5 · VALIDATED CORRELATION
         </span>
       </div>
 
-      {/* AIS Providers Status Cards */}
+      {/* AIS Provider Cards with Explicit Geographical Coverage */}
       {providersQuery.loading ? (
-        <LoadingPanel message="Checking configured AIS providers..." />
+        <LoadingPanel message="Checking configured AIS providers & geographic coverage..." />
       ) : (
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
           {(providersQuery.data?.providers ?? []).map((p) => (
@@ -268,29 +318,32 @@ export const AisCorrelationPage: React.FC = () => {
                   <Radio className="h-4 w-4 text-sky-400" />
                   {p.name}
                 </div>
-                <span
-                  className={`rounded border px-2 py-0.5 font-mono text-[10px] uppercase ${
-                    p.configured
-                      ? "border-teal-500/40 bg-teal-950/50 text-teal-300"
-                      : "border-amber-500/40 bg-amber-950/50 text-amber-200"
-                  }`}
-                >
-                  {p.configured ? "READY" : "PROVIDER NOT CONFIGURED"}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="rounded border border-slate-600/50 bg-[#081324] px-2 py-0.5 font-mono text-[10px] text-slate-300">
+                    {p.is_global ? "GLOBAL" : "REGIONAL"}
+                  </span>
+                  <span
+                    className={`rounded border px-2 py-0.5 font-mono text-[10px] uppercase ${
+                      p.configured
+                        ? "border-teal-500/40 bg-teal-950/50 text-teal-300"
+                        : "border-amber-500/40 bg-amber-950/50 text-amber-200"
+                    }`}
+                  >
+                    {p.configured ? "READY" : "PROVIDER NOT CONFIGURED"}
+                  </span>
+                </div>
               </div>
-              <p className="mt-1.5 text-[11px] text-slate-300">{p.coverage}</p>
+              <p className="mt-1.5 text-[11px] text-slate-200">{p.coverage}</p>
+              <p className="mt-0.5 font-mono text-[10px] text-cyan-300">
+                Supported Bounds: [{formatBbox(p.coverage_bbox)}]
+              </p>
               <p className="mt-1 text-[11px] text-slate-400">{p.temporal_mode}</p>
-              <div className="mt-2 flex flex-wrap gap-2 font-mono text-[10px] text-slate-400">
-                <span>
-                  Auth: {p.requires_api_key ? p.env_vars_required.join(", ") : "Open REST (No key)"}
-                </span>
-              </div>
             </div>
           ))}
         </div>
       )}
 
-      {/* Control Panel */}
+      {/* Control Panel & Compatibility Verification */}
       <div className="space-y-3 rounded-lg border border-[#1a3050] bg-[#0a1628] p-4">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
           <div>
@@ -308,7 +361,7 @@ export const AisCorrelationPage: React.FC = () => {
               ) : (
                 completedJobs.map((j) => (
                   <option key={j.job_id} value={j.job_id}>
-                    {j.job_id} ({j.detections_count} det) · {j.scene_id.slice(0, 24)}...
+                    {j.job_id} ({j.detections_count} det) · {j.scene_id.slice(0, 22)}...
                   </option>
                 ))
               )}
@@ -325,7 +378,7 @@ export const AisCorrelationPage: React.FC = () => {
               onChange={(e) => setProvider(e.target.value as AisProviderId)}
               className="w-full rounded-md border border-[#1d365a] bg-[#081324] px-2.5 py-1.5 text-xs text-slate-100"
             >
-              <option value="digitraffic">Digitraffic Finland (Open Live Baltic AIS)</option>
+              <option value="digitraffic">Digitraffic Finland (Baltic Sea Only)</option>
               <option value="aisstream">AISStream.io (Global — Requires API Key)</option>
             </select>
           </div>
@@ -382,23 +435,41 @@ export const AisCorrelationPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#162b49] pt-3">
-          <div className="flex flex-wrap items-center gap-4 text-xs text-slate-300">
-            <label className="inline-flex items-center gap-1.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={useDeadReckoning}
-                onChange={(e) => setUseDeadReckoning(e.target.checked)}
-                className="rounded border-[#1d365a] bg-[#081324]"
-              />
-              <span>SOG/COG Dead-Reckoning Projection</span>
-            </label>
-            {activeBbox && (
-              <span className="font-mono text-[11px] text-slate-400">
-                BBOX: [{activeBbox.map((n) => n.toFixed(2)).join(", ")}]
+        {/* SAR Bounds vs AIS Coverage Compatibility Strip */}
+        <div className="grid grid-cols-1 gap-2 rounded-md border border-[#162b49] bg-[#081324] p-2.5 text-[11px] md:grid-cols-3">
+          <div>
+            <span className="text-slate-400">SAR Scene Bounds: </span>
+            <span className="font-mono text-cyan-200">{formatBbox(selectedSceneBounds)}</span>
+          </div>
+          <div>
+            <span className="text-slate-400">Selected Provider Bounds: </span>
+            <span className="font-mono text-sky-200">
+              {formatBbox(activeProviderMeta?.coverage_bbox)}
+            </span>
+          </div>
+          <div className="flex items-center md:justify-end">
+            {sarCoverageCompatible && liveCoverageCompatible ? (
+              <span className="rounded border border-teal-500/40 bg-teal-950/50 px-2 py-0.5 font-mono text-[10px] text-teal-300">
+                COVERAGE COMPATIBLE
+              </span>
+            ) : (
+              <span className="rounded border border-purple-500/45 bg-purple-950/50 px-2 py-0.5 font-mono text-[10px] text-purple-200">
+                PROVIDER COVERAGE MISMATCH
               </span>
             )}
           </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#162b49] pt-3">
+          <label className="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={useDeadReckoning}
+              onChange={(e) => setUseDeadReckoning(e.target.checked)}
+              className="rounded border-[#1d365a] bg-[#081324]"
+            />
+            <span>SOG/COG Dead-Reckoning Projection (when valid kinematics available)</span>
+          </label>
 
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -422,14 +493,34 @@ export const AisCorrelationPage: React.FC = () => {
           </div>
         </div>
 
+        {!sarCoverageCompatible && activeProviderMeta && (
+          <div className="flex items-start gap-2.5 rounded border border-purple-500/40 bg-purple-950/30 p-3 text-xs text-purple-200">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-purple-300" />
+            <div>
+              <span className="font-semibold">Geographic Coverage Mismatch:</span> Selected SAR scene ({formatBbox(selectedSceneBounds)}) lies outside {activeProviderMeta.name} coverage ({formatBbox(activeProviderMeta.coverage_bbox)}). Running correlation with this provider will mark targets as <code className="font-mono">PROVIDER_COVERAGE_MISMATCH</code> rather than falsely reporting them as unmatched vessels. Select a global provider (AISStream.io) or a Baltic Sea SAR scene.
+            </div>
+          </div>
+        )}
+
         {activeProviderMeta && !activeProviderMeta.configured && (
           <div className="flex items-start gap-2.5 rounded border border-amber-500/40 bg-amber-950/30 p-3 text-xs text-amber-200">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
             <div>
               <span className="font-semibold">Provider Not Configured:</span>{" "}
               {activeProviderMeta.name} requires {activeProviderMeta.env_vars_required.join(", ")} in{" "}
-              <code className="font-mono text-amber-100">backend/.env</code>. Select Digitraffic for open live Baltic AIS or configure your key; synthetic live AIS positions are never generated.
+              <code className="font-mono text-amber-100">backend/.env</code>. Fake AIS data is never generated.
             </div>
+          </div>
+        )}
+
+        {aisBatch?.data_quality && aisBatch.status === "ok" && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-sky-500/25 bg-[#08172c] px-3 py-2 font-mono text-[11px] text-sky-200">
+            <span>
+              AIS Data Quality ({aisBatch.provider}): {aisBatch.data_quality.valid_unique_vessels} valid vessels ·{" "}
+              {aisBatch.data_quality.duplicate_reports_collapsed} duplicates collapsed ·{" "}
+              {aisBatch.data_quality.stale_reports_excluded} stale (&gt;{aisBatch.data_quality.stale_threshold_minutes}m) excluded ·{" "}
+              {aisBatch.data_quality.invalid_coord_reports + aisBatch.data_quality.invalid_timestamp_reports} invalid dropped
+            </span>
           </div>
         )}
 
@@ -441,7 +532,23 @@ export const AisCorrelationPage: React.FC = () => {
         )}
       </div>
 
-      {/* Summary KPI Cards */}
+      {/* Explicit Unsuccessful Evaluation Reason Banner */}
+      {corrResult && corrResult.evaluation_outcome !== "EVALUATED" && corrResult.unsuccessful_reason && (
+        <div className="flex items-start gap-3 rounded-lg border border-purple-500/40 bg-purple-950/25 p-4 text-xs text-purple-100">
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-purple-300" />
+          <div>
+            <div className="font-semibold">
+              Correlation Not Evaluated — {corrResult.evaluation_outcome}
+            </div>
+            <p className="mt-1 text-purple-200/90">{corrResult.unsuccessful_reason}</p>
+            <p className="mt-1 text-[11px] text-slate-300">
+              All {corrResult.summary.total_sar_detections} SAR targets were excluded from matching evaluation and are NOT reported as unmatched or dark vessels.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Summary KPI Strip */}
       {corrResult && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           <div className="rounded-lg border border-[#1a3050] bg-[#0a1628] p-3">
@@ -457,9 +564,9 @@ export const AisCorrelationPage: React.FC = () => {
             </div>
           </div>
           <div className="rounded-lg border border-rose-500/30 bg-[#1f0d1b] p-3">
-            <span className="text-[11px] text-rose-300">UNMATCHED</span>
+            <span className="text-[11px] text-rose-300">UNMATCHED (w/ Coverage)</span>
             <div className="mt-1 font-mono text-xl font-semibold text-rose-300">
-              {corrResult.summary.unmatched}
+              {corrResult.summary.unmatched_with_ais_coverage}
             </div>
           </div>
           <div className="rounded-lg border border-amber-500/30 bg-[#1e180c] p-3">
@@ -468,16 +575,19 @@ export const AisCorrelationPage: React.FC = () => {
               {corrResult.summary.ambiguous}
             </div>
           </div>
-          <div className="rounded-lg border border-slate-600/40 bg-[#0d1829] p-3">
-            <span className="text-[11px] text-slate-300">INSUFFICIENT DATA</span>
-            <div className="mt-1 font-mono text-xl font-semibold text-slate-200">
-              {corrResult.summary.insufficient_data}
+          <div className="rounded-lg border border-purple-500/30 bg-[#18102a] p-3">
+            <span className="text-[11px] text-purple-300">NOT EVALUATED</span>
+            <div className="mt-1 font-mono text-xl font-semibold text-purple-200">
+              {notEvaluatedCount}
+            </div>
+            <div className="mt-0.5 font-mono text-[10px] text-slate-400">
+              Cov:{corrResult.summary.provider_coverage_mismatch} Unav:{corrResult.summary.ais_data_unavailable} Ins:{corrResult.summary.insufficient_data}
             </div>
           </div>
           <div className="rounded-lg border border-sky-500/30 bg-[#091c34] p-3">
-            <span className="text-[11px] text-sky-300">AIS Vessels (In Window)</span>
-            <div className="mt-1 font-mono text-xl font-semibold text-sky-200">
-              {corrResult.summary.total_ais_vessels_considered} ({corrResult.summary.ais_vessels_within_time_window})
+            <span className="text-[11px] text-sky-300">AIS (In Window / Stale)</span>
+            <div className="mt-1 font-mono text-lg font-semibold text-sky-200">
+              {corrResult.summary.ais_vessels_within_time_window} / {corrResult.summary.stale_ais_vessels_excluded}
             </div>
           </div>
         </div>
@@ -487,7 +597,7 @@ export const AisCorrelationPage: React.FC = () => {
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         <div className="xl:col-span-7">
           <GeospatialViewport
-            title={`SAR Candidates (${corrResult?.targets.length ?? 0}) & Live AIS Vessels (${displayedAisVessels.length})`}
+            title={`SAR Targets (${corrResult?.targets.length ?? 0}) & Valid Live AIS (${displayedAisVessels.length})`}
             vessels={[]}
             aisVessels={displayedAisVessels}
             correlatedTargets={corrResult?.targets ?? []}
@@ -570,28 +680,36 @@ export const AisCorrelationPage: React.FC = () => {
 
               <div className="rounded border border-[#162b49] bg-[#081324] p-2.5 text-[11px] text-slate-200">
                 <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-cyan-300">
-                  Match Explanation
+                  Match Explanation &amp; Confidence Formula
                 </div>
                 <p>{selectedTarget.explanation}</p>
+                {corrResult && (
+                  <p className="mt-1.5 font-mono text-[10px] text-slate-400">
+                    {corrResult.scoring_formula}
+                  </p>
+                )}
               </div>
 
               {selectedTarget.candidate_matches.length > 0 && (
                 <div className="rounded border border-[#162b49] bg-[#081324] p-2.5">
                   <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                    Nearest Candidate AIS Vessels ({selectedTarget.candidate_matches.length})
+                    Candidate AIS Evidence ({selectedTarget.candidate_matches.length})
                   </div>
                   <div className="max-h-28 space-y-1 overflow-y-auto font-mono text-[10px]">
                     {selectedTarget.candidate_matches.map((cm) => (
                       <div
                         key={cm.mmsi}
-                        className="flex items-center justify-between gap-2 rounded bg-[#0c1a30] px-2 py-1 text-slate-300"
+                        className="rounded bg-[#0c1a30] px-2 py-1 text-slate-300"
                       >
-                        <span className="truncate">
-                          {cm.mmsi} {cm.vessel_name ?? ""}
-                        </span>
-                        <span className="shrink-0 text-cyan-300">
-                          {cm.effective_distance_km.toFixed(2)} km · {cm.combined_score.toFixed(2)}
-                        </span>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate font-semibold">
+                            {cm.mmsi} {cm.vessel_name ?? ""}
+                          </span>
+                          <span className="shrink-0 text-cyan-300">
+                            {cm.effective_distance_km.toFixed(2)} km · {cm.combined_score.toFixed(3)}
+                          </span>
+                        </div>
+                        <div className="text-[9px] text-slate-400">{cm.projection_note}</div>
                       </div>
                     ))}
                   </div>
@@ -657,7 +775,7 @@ export const AisCorrelationPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Correlation Results & AIS Vessels Tabbed Table */}
+      {/* Tabbed Results & AIS Table */}
       <div className="overflow-hidden rounded-lg border border-[#1a3050] bg-[#0a1628]">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#162b49] px-4 py-3">
           <div className="flex items-center gap-2 text-xs">
@@ -704,8 +822,10 @@ export const AisCorrelationPage: React.FC = () => {
               >
                 <option value="ALL">All Statuses</option>
                 <option value="MATCHED">MATCHED</option>
-                <option value="UNMATCHED">UNMATCHED</option>
+                <option value="UNMATCHED_WITH_AIS_COVERAGE">UNMATCHED_WITH_AIS_COVERAGE</option>
                 <option value="AMBIGUOUS">AMBIGUOUS</option>
+                <option value="PROVIDER_COVERAGE_MISMATCH">PROVIDER_COVERAGE_MISMATCH</option>
+                <option value="AIS_DATA_UNAVAILABLE">AIS_DATA_UNAVAILABLE</option>
                 <option value="INSUFFICIENT_DATA">INSUFFICIENT_DATA</option>
               </select>
             )}
@@ -870,15 +990,22 @@ export const AisCorrelationPage: React.FC = () => {
                   </span>{" "}
                   <span className="font-mono text-slate-300">· {item.scene_id}</span>
                   <div className="mt-0.5 text-[11px] text-slate-400">
-                    Provider: {item.ais_provider} · SAR Acquired:{" "}
+                    Provider: {item.ais_provider} · Outcome: {item.evaluation_outcome ?? "EVALUATED"} ·{" "}
                     {item.scene_acquired_at.replace("T", " ").slice(0, 19)} UTC
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
                   <span className="text-emerald-300">{item.summary.matched} matched</span>
-                  <span className="text-rose-300">{item.summary.unmatched} unmatched</span>
-                  <span className="text-amber-300">{item.summary.ambiguous} ambiguous</span>
-                  <span className="text-slate-400">{item.summary.insufficient_data} insuff.</span>
+                  <span className="text-rose-300">
+                    {item.summary.unmatched_with_ais_coverage} unmatched
+                  </span>
+                  <span className="text-amber-300">{item.summary.ambiguous} ambig.</span>
+                  <span className="text-purple-300">
+                    {item.summary.provider_coverage_mismatch} mismatch
+                  </span>
+                  <span className="text-slate-400">
+                    {item.summary.ais_data_unavailable + item.summary.insufficient_data} insuff/unav
+                  </span>
                 </div>
               </button>
             ))}

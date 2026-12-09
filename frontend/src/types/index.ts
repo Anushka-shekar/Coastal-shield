@@ -440,9 +440,21 @@ export interface SarDetectionsResponse {
 export type AisProviderId = "aisstream" | "digitraffic";
 export type CorrelationStatus =
   | "MATCHED"
-  | "UNMATCHED"
+  | "UNMATCHED_WITH_AIS_COVERAGE"
   | "AMBIGUOUS"
-  | "INSUFFICIENT_DATA";
+  | "INSUFFICIENT_DATA"
+  | "PROVIDER_COVERAGE_MISMATCH"
+  | "AIS_DATA_UNAVAILABLE";
+
+export interface AisDataQualitySummary {
+  total_raw_reports: number;
+  valid_unique_vessels: number;
+  duplicate_reports_collapsed: number;
+  stale_reports_excluded: number;
+  invalid_coord_reports: number;
+  invalid_timestamp_reports: number;
+  stale_threshold_minutes: number;
+}
 
 export interface AisProviderStatus {
   provider_id: string;
@@ -451,6 +463,8 @@ export interface AisProviderStatus {
   requires_api_key: boolean;
   status: "ready" | "provider_not_configured";
   coverage: string;
+  coverage_bbox: number[];
+  is_global: boolean;
   temporal_mode: string;
   limitations: string[];
   env_vars_required: string[];
@@ -477,6 +491,7 @@ export interface AisVesselReport {
   provider: string;
   retrieved_at: string;
   duplicate_count: number;
+  age_minutes_at_fetch?: number | null;
 }
 
 export interface AisFetchRequest {
@@ -488,19 +503,22 @@ export interface AisFetchRequest {
   start_time?: string;
   end_time?: string;
   sample_seconds?: number;
+  max_ais_age_minutes?: number;
 }
 
 export interface AisFetchResponse {
   batch_id: string;
   provider: string;
   provider_name: string;
-  status: "ok" | "provider_not_configured" | "error";
+  provider_coverage_bbox: number[];
+  status: "ok" | "provider_not_configured" | "coverage_mismatch" | "error";
   bbox: number[];
   start_time: string | null;
   end_time: string | null;
   retrieved_at: string;
   total_raw_reports: number;
   deduplicated_vessels: number;
+  data_quality?: AisDataQualitySummary;
   vessels: AisVesselReport[];
   error_detail: string | null;
   limitations_note: string;
@@ -525,6 +543,8 @@ export interface CandidateAisMatch {
   effective_distance_km: number;
   time_diff_minutes: number;
   estimated_movement_km: number | null;
+  projection_applied?: boolean;
+  projection_note?: string;
   speed_knots: number | null;
   course_deg: number | null;
   spatial_score: number;
@@ -569,11 +589,14 @@ export interface CorrelationRequest {
 export interface CorrelationSummary {
   total_sar_detections: number;
   matched: number;
-  unmatched: number;
+  unmatched_with_ais_coverage: number;
   ambiguous: number;
   insufficient_data: number;
+  provider_coverage_mismatch: number;
+  ais_data_unavailable: number;
   total_ais_vessels_considered: number;
   ais_vessels_within_time_window: number;
+  stale_ais_vessels_excluded: number;
 }
 
 export interface CorrelationResult {
@@ -584,6 +607,10 @@ export interface CorrelationResult {
   scene_bbox: number[];
   ais_batch_id: string | null;
   ais_provider: string;
+  provider_coverage_bbox?: number[];
+  coverage_compatible?: boolean;
+  evaluation_outcome?: string;
+  unsuccessful_reason?: string | null;
   created_at: string;
   parameters: {
     max_distance_km: number;

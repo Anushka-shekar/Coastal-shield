@@ -4,8 +4,23 @@ from pydantic import BaseModel, Field
 
 AisProviderId = Literal["aisstream", "digitraffic"]
 CorrelationStatus = Literal[
-    "MATCHED", "UNMATCHED", "AMBIGUOUS", "INSUFFICIENT_DATA"
+    "MATCHED",
+    "UNMATCHED_WITH_AIS_COVERAGE",
+    "AMBIGUOUS",
+    "INSUFFICIENT_DATA",
+    "PROVIDER_COVERAGE_MISMATCH",
+    "AIS_DATA_UNAVAILABLE",
 ]
+
+
+class AisDataQualitySummary(BaseModel):
+    total_raw_reports: int = 0
+    valid_unique_vessels: int = 0
+    duplicate_reports_collapsed: int = 0
+    stale_reports_excluded: int = 0
+    invalid_coord_reports: int = 0
+    invalid_timestamp_reports: int = 0
+    stale_threshold_minutes: float = 120.0
 
 
 class AisProviderStatus(BaseModel):
@@ -15,6 +30,8 @@ class AisProviderStatus(BaseModel):
     requires_api_key: bool
     status: Literal["ready", "provider_not_configured"]
     coverage: str
+    coverage_bbox: list[float]  # [west, south, east, north]
+    is_global: bool
     temporal_mode: str
     limitations: list[str]
     env_vars_required: list[str]
@@ -41,6 +58,7 @@ class AisVesselReport(BaseModel):
     provider: str
     retrieved_at: str
     duplicate_count: int = 1
+    age_minutes_at_fetch: Optional[float] = None
 
 
 class AisFetchRequest(BaseModel):
@@ -66,19 +84,32 @@ class AisFetchRequest(BaseModel):
         le=25.0,
         description="Stream collection duration for WebSocket AIS providers",
     )
+    max_ais_age_minutes: float = Field(
+        default=120.0,
+        ge=5.0,
+        le=1440.0,
+        description="Maximum age of AIS transmission relative to fetch time before marked stale",
+    )
 
 
 class AisFetchResponse(BaseModel):
     batch_id: str
     provider: str
     provider_name: str
-    status: Literal["ok", "provider_not_configured", "error"]
+    provider_coverage_bbox: list[float] = Field(default_factory=list)
+    status: Literal[
+        "ok",
+        "provider_not_configured",
+        "coverage_mismatch",
+        "error",
+    ]
     bbox: list[float]
     start_time: Optional[str] = None
     end_time: Optional[str] = None
     retrieved_at: str
     total_raw_reports: int
     deduplicated_vessels: int
+    data_quality: AisDataQualitySummary = Field(default_factory=AisDataQualitySummary)
     vessels: list[AisVesselReport]
     error_detail: Optional[str] = None
     limitations_note: str
@@ -125,6 +156,8 @@ class CandidateAisMatch(BaseModel):
     effective_distance_km: float
     time_diff_minutes: float
     estimated_movement_km: Optional[float] = None
+    projection_applied: bool = False
+    projection_note: str = ""
     speed_knots: Optional[float] = None
     course_deg: Optional[float] = None
     spatial_score: float
@@ -157,12 +190,15 @@ class CorrelatedSarTarget(BaseModel):
 
 class CorrelationSummary(BaseModel):
     total_sar_detections: int
-    matched: int
-    unmatched: int
-    ambiguous: int
-    insufficient_data: int
-    total_ais_vessels_considered: int
-    ais_vessels_within_time_window: int
+    matched: int = 0
+    unmatched_with_ais_coverage: int = 0
+    ambiguous: int = 0
+    insufficient_data: int = 0
+    provider_coverage_mismatch: int = 0
+    ais_data_unavailable: int = 0
+    total_ais_vessels_considered: int = 0
+    ais_vessels_within_time_window: int = 0
+    stale_ais_vessels_excluded: int = 0
 
 
 class CorrelationResult(BaseModel):
@@ -173,6 +209,10 @@ class CorrelationResult(BaseModel):
     scene_bbox: list[float]
     ais_batch_id: Optional[str] = None
     ais_provider: str
+    provider_coverage_bbox: list[float] = Field(default_factory=list)
+    coverage_compatible: bool = True
+    evaluation_outcome: str = "EVALUATED"
+    unsuccessful_reason: Optional[str] = None
     created_at: str
     parameters: CorrelationParameters
     scoring_formula: str

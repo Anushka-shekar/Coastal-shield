@@ -15,9 +15,11 @@ import type {
 
 const CORR_HEX_MAP: Record<CorrelationStatus, string> = {
   MATCHED: "#10b981",
-  UNMATCHED: "#f43f5e",
+  UNMATCHED_WITH_AIS_COVERAGE: "#f43f5e",
   AMBIGUOUS: "#f59e0b",
   INSUFFICIENT_DATA: "#94a3b8",
+  PROVIDER_COVERAGE_MISMATCH: "#a855f7",
+  AIS_DATA_UNAVAILABLE: "#64748b",
 };
 
 interface OceanRegionBoundary {

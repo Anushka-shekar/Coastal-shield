@@ -181,9 +181,11 @@ function createRadarTargetIcon(selected: boolean): L.DivIcon {
 
 const CORRELATION_HEX: Record<CorrelationStatus, string> = {
   MATCHED: "#10b981",
-  UNMATCHED: "#f43f5e",
+  UNMATCHED_WITH_AIS_COVERAGE: "#f43f5e",
   AMBIGUOUS: "#f59e0b",
   INSUFFICIENT_DATA: "#94a3b8",
+  PROVIDER_COVERAGE_MISMATCH: "#a855f7",
+  AIS_DATA_UNAVAILABLE: "#64748b",
 };
 
 function createAisVesselIcon(courseDeg: number | null, selected: boolean): L.DivIcon {
@@ -915,7 +917,11 @@ export const MaritimeMap: React.FC<MaritimeMapProps> = ({
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span className="h-2.5 w-2.5 rotate-45 border border-rose-400 bg-rose-500/40" />
-                  Unmatched SAR
+                  Unmatched (w/ AIS Coverage)
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rotate-45 border border-purple-400 bg-purple-500/40" />
+                  Coverage Mismatch
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span className="h-2.5 w-2.5 rotate-45 border border-amber-400 bg-amber-500/40" />
