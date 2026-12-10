@@ -1,590 +1,880 @@
-import React, { useMemo, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import React, { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
-  ArrowRight,
-  ChevronDown,
-  ChevronUp,
+  AlertOctagon,
+  AlertTriangle,
+  Bot,
+  CheckCircle2,
+  Clock,
+  Compass,
   Cpu,
-  Eye,
-  FileCheck2,
-  FolderSearch,
+  FileText,
   GitBranch,
-  Lock,
-  MessageSquare,
-  Radio,
+  HelpCircle,
+  Play,
+  Radar,
   Satellite,
-  ShieldAlert,
-  UserCheck,
-  Waves,
+  Search,
+  ShieldCheck,
+  Ship,
 } from "lucide-react";
-import { SampleDataBadge, SampleDataBanner } from "../components/SampleDataBanner";
-import { ErrorPanel, LoadingPanel } from "../components/StatePanel";
-import { StatusBadge } from "../components/StatusBadge";
+import { GeospatialViewport } from "../components/GeospatialViewport";
+import { LoadingPanel } from "../components/StatePanel";
 import { useApiQuery } from "../hooks/useApiQuery";
 import { apiClient } from "../services/api";
-import type { InvestigationCase, VesselObservation } from "../types";
+import type {
+  AgentFinding,
+  AiInvestigationResult,
+  AiInvestigationStatus,
+  AisVesselReport,
+  AnomalyConfidenceLevel,
+  AnomalyRecord,
+  SarProcessingJob,
+} from "../types";
 
-interface AgentStepBlueprint {
-  id: string;
-  role: string;
-  stageOrder: string;
-  implementationState:
-    | "Input Available (CDSE)"
-    | "Sample Context Only"
-    | "Planned — Not Connected";
-  executionStatus: "Catalogue / CFAR Ready" | "Not Executed (Phase 5+)";
-  dataSources: string[];
-  icon: React.ComponentType<{ className?: string }>;
-  responsibility: string;
-  buildInputs: (c: InvestigationCase, v?: VesselObservation | null, cdseOnline?: boolean) => string[];
-  plannedOutputs: string[];
-  buildEvidence: (c: InvestigationCase, v?: VesselObservation | null) => string[];
+const INV_STATUS_BADGE: Record<AiInvestigationStatus, string> = {
+  CREATED: "border-slate-500/45 bg-slate-800/70 text-slate-300",
+  IN_PROGRESS: "border-sky-500/45 bg-sky-950/55 text-sky-200",
+  EVIDENCE_COLLECTION: "border-cyan-500/45 bg-cyan-950/55 text-cyan-200",
+  VERIFICATION: "border-indigo-500/45 bg-indigo-950/55 text-indigo-200",
+  COMPLETED: "border-emerald-500/45 bg-emerald-950/55 text-emerald-300",
+  INSUFFICIENT_EVIDENCE: "border-amber-500/45 bg-amber-950/55 text-amber-200",
+  FAILED: "border-rose-500/45 bg-rose-950/55 text-rose-300",
+};
+
+const CONF_BADGE: Record<AnomalyConfidenceLevel, string> = {
+  HIGH: "border-teal-500/45 bg-teal-950/50 text-teal-300",
+  MEDIUM: "border-cyan-500/45 bg-cyan-950/50 text-cyan-200",
+  LOW: "border-slate-500/45 bg-slate-800/70 text-slate-300",
+};
+
+function fmtUtc(raw: string | null | undefined): string {
+  if (!raw) return "N/A";
+  return raw.replace("T", " ").slice(0, 19);
 }
 
-const AGENT_WORKFLOW_BLUEPRINT: AgentStepBlueprint[] = [
-  {
-    id: "STG-01",
-    role: "Satellite Data Ingestion",
-    stageOrder: "01",
-    implementationState: "Input Available (CDSE)",
-    executionStatus: "Catalogue / CFAR Ready",
-    dataSources: ["Copernicus CDSE STAC v1", "Sentinel-1 IW GRD Measurement GeoTIFF"],
-    icon: Satellite,
-    responsibility:
-      "Queries Sentinel-1 GRD products from CDSE and retrieves VV/VH GeoTIFF measurement rasters for radiometric calibration & CA-CFAR candidate detection.",
-    buildInputs: (c, v, cdseOnline) => [
-      `Region scope: ${c.region} (${c.macro_region})`,
-      cdseOnline
-        ? "Live CDSE STAC v1 sentinel-1-grd catalogue (Reachable)"
-        : "CDSE STAC v1 sentinel-1-grd catalogue",
-      v ? `Observation source: ${v.source}` : "Sentinel-1 IW GRD raster bands",
-    ],
-    plannedOutputs: [
-      "Radiometrically calibrated dB overview & land mask (Implemented in Satellite Intelligence)",
-      "Georeferenced Radar Target Candidates GeoJSON (Available on processed scenes)",
-    ],
-    buildEvidence: (c) => [
-      c.evidence_placeholders[0] || "CDSE STAC footprint + Sentinel-1 GRD measurement metadata",
-      "Automated AI interpretation is not connected on this case view.",
-    ],
-  },
-  {
-    id: "STG-02",
-    role: "AIS Data Ingestion",
-    stageOrder: "02",
-    implementationState: "Sample Context Only",
-    executionStatus: "Not Executed (Phase 5+)",
-    dataSources: ["Sample Maritime Vessel Registry (/api/vessels)", "Future Terrestrial/Satellite AIS Feed"],
-    icon: Radio,
-    responsibility:
-      "Ingests vessel kinematic broadcasts (MMSI, IMO, COG, SOG, timestamp) aligned to the target SAR acquisition window.",
-    buildInputs: (c, v) => [
-      `Linked sample vessel: ${c.related_vessel_id} (${c.related_vessel_name}) [SAMPLE]`,
-      v ? `Sample MMSI: ${v.mmsi ?? "Not available"} · Speed: ${v.speed_knots} kn` : "AIS time-window query",
-    ],
-    plannedOutputs: [
-      "Normalized AIS track segments around acquisition timestamp (Planned)",
-      "Transponder gap & blackout intervals (Planned)",
-    ],
-    buildEvidence: (c, v) => [
-      v
-        ? `Sample record (${v.status}) at (${v.latitude.toFixed(2)}, ${v.longitude.toFixed(2)})`
-        : "Sample vessel context only",
-      c.evidence_placeholders[1] || "AIS correlation log (Placeholder)",
-    ],
-  },
-  {
-    id: "STG-03",
-    role: "Satellite-AIS Correlation",
-    stageOrder: "03",
-    implementationState: "Planned — Not Connected",
-    executionStatus: "Not Executed (Phase 5+)",
-    dataSources: ["Stage 01 CFAR Candidates", "Stage 02 AIS Position Interpolation"],
-    icon: Eye,
-    responsibility:
-      "Spatiotemporally matches radar target candidates against interpolated AIS positions to isolate potential uncorrelated / dark vessels.",
-    buildInputs: (c) => [
-      `Case target context: ${c.related_vessel_id} (${c.region})`,
-      "CFAR candidate centroids + azimuth-time dead-reckoning buffer (Planned)",
-    ],
-    plannedOutputs: [
-      "Matched vs. Uncorrelated target partitioning (Not executed)",
-      "Cross-sensor association residuals in meters (Not executed)",
-    ],
-    buildEvidence: () => [
-      "AIS correlation agent is inactive — zero automated dark-vessel verdicts issued.",
-    ],
-  },
-  {
-    id: "STG-04",
-    role: "Maritime Anomaly Assessment",
-    stageOrder: "04",
-    implementationState: "Planned — Not Connected",
-    executionStatus: "Not Executed (Phase 5+)",
-    dataSources: ["Stage 03 Correlation Residuals", "PostGIS EEZ / MPA Boundaries (Planned)"],
-    icon: GitBranch,
-    responsibility:
-      "Evaluates loitering, ship-to-ship rendezvous, spoofing jumps, and protected-zone intrusions against deterministic maritime rules.",
-    buildInputs: (c, v) => [
-      `Case category: ${c.category} [Sample]`,
-      v ? `Sample kinematics: ${v.speed_knots} kn · ${v.heading_deg}°` : "Track kinematics",
-    ],
-    plannedOutputs: [
-      "Explainable rule-trigger trace (Not executed)",
-      "Anomaly triage rationale for human analyst (Not executed)",
-    ],
-    buildEvidence: (c) => [
-      `Sample case summary: ${c.summary}`,
-      `Planned capability: ${c.next_phase_capability}`,
-    ],
-  },
-  {
-    id: "STG-05",
-    role: "Environmental Risk Assessment",
-    stageOrder: "05",
-    implementationState: "Planned — Not Connected",
-    executionStatus: "Not Executed (Phase 5+)",
-    dataSources: ["Environmental Sample Alerts (/api/environment/alerts)", "Dark-Slick / Met-Ocean Layers (Planned)"],
-    icon: Waves,
-    responsibility:
-      "Assesses dark-slick radar dampening candidates, bilge discharge risk, and drift proximity to sensitive coastal ecosystems.",
-    buildInputs: (c) => [
-      `Coastal region: ${c.region}`,
-      "Environmental sample alerts & met-ocean vectors (Planned)",
-    ],
-    plannedOutputs: [
-      "Ecological receptor proximity brief (Not executed)",
-      "12h/24h drift corridor envelope (Not executed)",
-    ],
-    buildEvidence: (c) => [
-      c.category.toLowerCase().includes("pollution") ||
-      c.category.toLowerCase().includes("environmental")
-        ? "Case flagged for environmental correlation (Sample)."
-        : "No environmental spill indicator linked in sample dataset.",
-    ],
-  },
-  {
-    id: "STG-06",
-    role: "Intelligence Report Generation",
-    stageOrder: "06",
-    implementationState: "Planned — Not Connected",
-    executionStatus: "Not Executed (Phase 5+)",
-    dataSources: ["Validated Stage 01–05 Evidence Bundle", "Human Operator Approval Gate"],
-    icon: FileCheck2,
-    responsibility:
-      "Assembles structured, verifiable intelligence briefs citing product IDs, coordinates, and human sign-off with zero unverified claims.",
-    buildInputs: (c) => [
-      `Upstream case metadata: ${c.id} (${c.status})`,
-      "Human analyst verification & approval record (Planned)",
-    ],
-    plannedOutputs: [
-      "Signed audit-ready Markdown/PDF brief (Not executed)",
-      "Evidence hash & STAC lineage ledger (Not executed)",
-    ],
-    buildEvidence: (c) => [
-      `Assigned unit: ${c.assigned_unit}`,
-      "AI report synthesis is disabled — no automated report generated.",
-    ],
-  },
-];
-
 export const AiIntelligencePage: React.FC = () => {
-  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
-  const [expandedAgentId, setExpandedAgentId] = useState<string>("STG-01");
-  const [operatorNotes, setOperatorNotes] = useState<string>("");
-  const [operatorGateState, setOperatorGateState] = useState<
-    "Awaiting Pipeline Connection" | "Queued for Analyst Review"
-  >("Awaiting Pipeline Connection");
+  const [searchParams] = useSearchParams();
+  const initialAnomalyParam = searchParams.get("anomaly_id") ?? "";
 
-  const casesQuery = useApiQuery(
-    (signal) => apiClient.getInvestigations(undefined, signal),
-    []
+  const summaryQuery = useApiQuery((signal) => apiClient.getAiInvestigationSummary(signal), []);
+  const listQuery = useApiQuery((signal) => apiClient.listAiInvestigations(undefined, signal), []);
+  const anomaliesQuery = useApiQuery((signal) => apiClient.listAnomalies(undefined, signal), []);
+  const jobsQuery = useApiQuery((signal) => apiClient.listSarJobs(signal), []);
+  const aisVesselsQuery = useApiQuery((signal) => apiClient.listAisVessels(undefined, signal), []);
+
+  const anomalies = useMemo<AnomalyRecord[]>(
+    () => anomaliesQuery.data?.anomalies ?? [],
+    [anomaliesQuery.data]
   );
-  const vesselsQuery = useApiQuery(
-    (signal) => apiClient.getVessels(undefined, signal),
-    []
+  const completedJobs = useMemo<SarProcessingJob[]>(
+    () => (jobsQuery.data?.jobs ?? []).filter((j) => j.status === "completed" && j.detections_count > 0),
+    [jobsQuery.data]
   );
-  const satHealthQuery = useApiQuery(
-    (signal) => apiClient.getSatelliteHealth(signal),
-    []
+  const investigations = useMemo<AiInvestigationResult[]>(
+    () => listQuery.data?.investigations ?? [],
+    [listQuery.data]
   );
 
-  const cases = casesQuery.data?.items ?? [];
-  const vessels = vesselsQuery.data?.items ?? [];
+  // Investigation Trigger Controls
+  const [triggerMode, setTriggerMode] = useState<"ANOMALY" | "VESSEL_MMSI" | "SAR_DETECTION">("ANOMALY");
+  const [selectedAnomalyId, setSelectedAnomalyId] = useState<string>(initialAnomalyParam);
+  const [inputMmsi, setInputMmsi] = useState<string>("");
+  const [selectedSarJobId, setSelectedSarJobId] = useState<string>("");
+  const [inputDetectionId, setInputDetectionId] = useState<string>("DET-001");
+  const [forceReinvestigate, setForceReinvestigate] = useState<boolean>(false);
 
-  const activeCase = useMemo(() => {
-    if (cases.length === 0) return null;
-    if (selectedCaseId) {
-      return cases.find((c) => c.id === selectedCaseId) ?? cases[0];
+  const [running, setRunning] = useState<boolean>(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [activeInv, setActiveInv] = useState<AiInvestigationResult | null>(null);
+  const [selectedAgentId, setSelectedAgentId] = useState<string>("sar-analysis-agent");
+
+  // History Filters
+  const [historySearch, setHistorySearch] = useState<string>("");
+  const [historyStatusFilter, setHistoryStatusFilter] = useState<string>("ALL");
+  const [onlyReviewFilter, setOnlyReviewFilter] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (initialAnomalyParam) {
+      setTriggerMode("ANOMALY");
+      setSelectedAnomalyId(initialAnomalyParam);
+    } else if (!selectedAnomalyId && anomalies.length > 0) {
+      setSelectedAnomalyId(anomalies[0].anomaly_id);
     }
-    return cases[0];
-  }, [cases, selectedCaseId]);
+  }, [initialAnomalyParam, anomalies, selectedAnomalyId]);
 
-  const linkedVessel = useMemo(() => {
-    if (!activeCase) return null;
-    return vessels.find((v) => v.id === activeCase.related_vessel_id) ?? null;
-  }, [activeCase, vessels]);
+  useEffect(() => {
+    if (!selectedSarJobId && completedJobs.length > 0) {
+      setSelectedSarJobId(completedJobs[0].job_id);
+    }
+  }, [completedJobs, selectedSarJobId]);
+
+  useEffect(() => {
+    if (!inputMmsi && aisVesselsQuery.data && aisVesselsQuery.data.length > 0) {
+      setInputMmsi(aisVesselsQuery.data[0].mmsi);
+    }
+  }, [aisVesselsQuery.data, inputMmsi]);
+
+  useEffect(() => {
+    if (!activeInv && investigations.length > 0) {
+      setActiveInv(investigations[0]);
+    }
+  }, [investigations, activeInv]);
+
+  const filteredHistory = useMemo<AiInvestigationResult[]>(() => {
+    const q = historySearch.trim().toLowerCase();
+    return investigations.filter((inv) => {
+      if (historyStatusFilter !== "ALL" && inv.status !== historyStatusFilter) return false;
+      if (onlyReviewFilter && !inv.requires_review) return false;
+      if (q) {
+        const hitId = inv.investigation_id.toLowerCase().includes(q);
+        const hitAnom = (inv.related_anomaly_id ?? "").toLowerCase().includes(q);
+        const hitMmsi = (inv.mmsi ?? "").toLowerCase().includes(q);
+        const hitName = (inv.vessel_name ?? "").toLowerCase().includes(q);
+        if (!hitId && !hitAnom && !hitMmsi && !hitName) return false;
+      }
+      return true;
+    });
+  }, [investigations, historySearch, historyStatusFilter, onlyReviewFilter]);
+
+  const selectedAgentFinding = useMemo<AgentFinding | null>(() => {
+    if (!activeInv) return null;
+    return (
+      activeInv.agent_findings.find((f) => f.agent_id === selectedAgentId) ??
+      activeInv.agent_findings[0] ??
+      null
+    );
+  }, [activeInv, selectedAgentId]);
+
+  // Map data synthesized ONLY from actual active investigation references
+  const mapAisVessels = useMemo<AisVesselReport[]>(() => {
+    if (!activeInv) return [];
+    return activeInv.ais_references
+      .filter(
+        (r) =>
+          typeof r.latitude === "number" &&
+          typeof r.longitude === "number" &&
+          typeof r.mmsi === "string"
+      )
+      .map((r) => ({
+        mmsi: String(r.mmsi),
+        vessel_name: (r.vessel_name as string | null) ?? null,
+        vessel_type: null,
+        imo: null,
+        call_sign: null,
+        latitude: Number(r.latitude),
+        longitude: Number(r.longitude),
+        speed_knots: typeof r.speed_knots === "number" ? r.speed_knots : null,
+        course_deg: typeof r.course_deg === "number" ? r.course_deg : null,
+        heading_deg: null,
+        nav_status: null,
+        ais_timestamp: String(r.ais_timestamp ?? activeInv.created_at),
+        provider: String(r.provider ?? "ais"),
+        retrieved_at: activeInv.updated_at,
+        duplicate_count: 1,
+      }));
+  }, [activeInv]);
+
+  const mapAnomalies = useMemo<AnomalyRecord[]>(() => {
+    if (!activeInv || activeInv.latitude === null || activeInv.longitude === null) return [];
+    const linked = anomalies.find((a) => a.anomaly_id === activeInv.related_anomaly_id);
+    if (linked) return [linked];
+    return [
+      {
+        anomaly_id: activeInv.related_anomaly_id ?? activeInv.investigation_id,
+        dedup_key: activeInv.dedup_key,
+        category: "DARK_VESSEL_CANDIDATE",
+        mmsi: activeInv.mmsi,
+        secondary_mmsi: null,
+        vessel_name: activeInv.vessel_name,
+        sar_job_id: activeInv.related_sar_job_id,
+        scene_id: activeInv.related_scene_id,
+        sar_detection_id: activeInv.related_sar_detection_ids[0] ?? null,
+        correlation_id: activeInv.related_correlation_id,
+        ais_batch_id: null,
+        latitude: activeInv.latitude,
+        longitude: activeInv.longitude,
+        first_observed_at: activeInv.created_at,
+        last_observed_at: activeInv.updated_at,
+        detected_at: activeInv.created_at,
+        last_analyzed_at: activeInv.updated_at,
+        analysis_count: activeInv.investigation_count,
+        severity: activeInv.requires_review ? "HIGH" : "MEDIUM",
+        confidence_level: activeInv.overall_confidence,
+        confidence_rationale: activeInv.confidence_rationale,
+        evaluation_status: "ANOMALY_DETECTED",
+        rule_name: "LangGraph Investigation Subject",
+        rule_version: "phase7",
+        threshold_used: {},
+        evidence: {},
+        data_source: activeInv.llm_provider_used,
+        data_freshness: fmtUtc(activeInv.updated_at),
+        explanation: activeInv.final_explanation,
+        run_id: activeInv.investigation_id,
+        is_test_data: false,
+      },
+    ];
+  }, [activeInv, anomalies]);
+
+  const mapViewport = useMemo(() => {
+    if (activeInv && activeInv.latitude !== null && activeInv.longitude !== null) {
+      return {
+        center: [activeInv.latitude, activeInv.longitude] as [number, number],
+        zoom: 7,
+      };
+    }
+    if (mapAisVessels.length > 0) {
+      return {
+        center: [mapAisVessels[0].latitude, mapAisVessels[0].longitude] as [number, number],
+        zoom: 7,
+      };
+    }
+    return { center: [25, 18] as [number, number], zoom: 2 };
+  }, [activeInv, mapAisVessels]);
+
+  const handleLaunchInvestigation = async () => {
+    setActionError(null);
+    const payload =
+      triggerMode === "ANOMALY"
+        ? { anomaly_id: selectedAnomalyId || null, force_reinvestigate: forceReinvestigate }
+        : triggerMode === "VESSEL_MMSI"
+        ? { mmsi: inputMmsi.trim() || null, force_reinvestigate: forceReinvestigate }
+        : {
+            sar_job_id: selectedSarJobId || null,
+            sar_detection_id: inputDetectionId.trim() || null,
+            force_reinvestigate: forceReinvestigate,
+          };
+
+    if (
+      (triggerMode === "ANOMALY" && !payload.anomaly_id) ||
+      (triggerMode === "VESSEL_MMSI" && !payload.mmsi) ||
+      (triggerMode === "SAR_DETECTION" && (!payload.sar_job_id || !payload.sar_detection_id))
+    ) {
+      setActionError("Select a valid anomaly, MMSI, or SAR job + detection ID before launching.");
+      return;
+    }
+
+    setRunning(true);
+    try {
+      const res = await apiClient.runAiInvestigation(payload);
+      setActiveInv(res);
+      setSelectedAgentId(res.agent_findings[0]?.agent_id ?? "sar-analysis-agent");
+      summaryQuery.refetch();
+      listQuery.refetch();
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : "Failed to run multi-agent investigation.");
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const handleSelectInvestigation = async (inv: AiInvestigationResult) => {
+    setActiveInv(inv);
+    try {
+      const fresh = await apiClient.getAiInvestigationDetail(inv.investigation_id);
+      setActiveInv(fresh);
+    } catch {
+      // Keep list object on transient fetch error
+    }
+  };
+
+  const summary = summaryQuery.data;
+  const llm = summary?.llm_status;
 
   return (
     <div className="space-y-5">
+      {/* Header & LLM Status */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-slate-100">
-            AI Intelligence — Interactive Investigation Workflow
+            Multi-Agent AI Investigation Centre
           </h1>
           <p className="mt-0.5 text-xs text-slate-400">
-            Inspect how the planned 5-agent investigation pipeline maps to real backend cases and CDSE satellite metadata without fabricating AI executions.
+            LangGraph 6-agent investigation pipeline orchestrating SAR, AIS, behavior, geospatial, verification, and explainable reporting from verified sensor evidence.
           </p>
         </div>
-        <span className="inline-flex items-center gap-1.5 rounded border border-amber-500/35 bg-amber-950/40 px-2.5 py-1 font-mono text-[11px] text-amber-200">
-          <Lock className="h-3 w-3" />
-          AGENTS NOT CONNECTED (INSPECTION MODE)
-        </span>
-      </div>
 
-      {/* Clear Distinction Legend: Implemented vs Sample vs Planned */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        <div className="rounded-lg border border-teal-500/30 bg-[#08192a] p-3 text-xs">
-          <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-teal-300">
-            Implemented Functionality
+        <div className="flex flex-wrap items-center gap-2">
+          {llm && (
+            <span
+              className={`inline-flex items-center gap-1.5 rounded border px-2.5 py-1 font-mono text-[10px] font-semibold ${
+                llm.configured
+                  ? "border-teal-500/40 bg-teal-950/50 text-teal-300"
+                  : "border-amber-500/40 bg-amber-950/45 text-amber-200"
+              }`}
+              title={llm.note}
+            >
+              <Cpu className="h-3.5 w-3.5" />
+              {llm.configured ? `LLM: ${llm.provider} (${llm.model})` : "LLM FALLBACK: DETERMINISTIC SYNTHESIS"}
+            </span>
+          )}
+          <span className="inline-flex items-center gap-1.5 rounded border border-cyan-500/35 bg-cyan-950/50 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-cyan-300">
+            <Bot className="h-3.5 w-3.5" />
+            PHASE 7 · LANGGRAPH
           </span>
-          <p className="mt-1 text-slate-300">
-            Live CDSE STAC Sentinel-1 discovery &amp; metadata endpoints, plus backend case/vessel APIs.
-          </p>
-        </div>
-        <div className="rounded-lg border border-cyan-500/30 bg-[#09182e] p-3 text-xs">
-          <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-cyan-300">
-            Simulated / Sample Demonstration
-          </span>
-          <p className="mt-1 text-slate-300">
-            Investigation cases and vessel records selected below come from the Phase 1/2 sample dataset.
-          </p>
-        </div>
-        <div className="rounded-lg border border-slate-600/40 bg-[#0a1628] p-3 text-xs">
-          <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-300">
-            Planned Agents (Offline)
-          </span>
-          <p className="mt-1 text-slate-400">
-            No LLM inference, SAR vessel detection, or confidence scores are fabricated here.
-          </p>
         </div>
       </div>
 
-      <SampleDataBanner
-        label="DEMO DATA"
-        compact
-        notice="Select any sample investigation case below to inspect the planned multi-agent workflow inputs, outputs, and evidence state."
-      />
-
-      {casesQuery.loading ? (
-        <LoadingPanel message="Loading investigation cases for workflow inspection..." />
-      ) : casesQuery.error ? (
-        <ErrorPanel error={casesQuery.error} onRetry={casesQuery.refetch} />
+      {/* KPI Cards */}
+      {summaryQuery.loading ? (
+        <LoadingPanel message="Loading Phase 7 Multi-Agent Investigation Centre..." />
       ) : (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-          {/* Left: Investigation Selector */}
-          <div className="xl:col-span-4 rounded-lg border border-[#1a3050] bg-[#0a1628]">
-            <div className="flex items-center justify-between border-b border-[#162b49] px-4 py-3">
-              <div className="flex items-center gap-2">
-                <FolderSearch className="h-4 w-4 text-cyan-400" />
-                <h2 className="text-sm font-semibold text-slate-100">
-                  Select Investigation ({cases.length})
-                </h2>
-              </div>
-              <SampleDataBadge label="SAMPLE" />
-            </div>
-            <div className="divide-y divide-[#132642]">
-              {cases.map((item) => {
-                const isSelected = activeCase?.id === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setSelectedCaseId(item.id)}
-                    className={`w-full px-4 py-3 text-left transition ${
-                      isSelected
-                        ? "bg-[#11284a] ring-1 ring-inset ring-cyan-500/40"
-                        : "hover:bg-[#0e1e36]"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-xs font-semibold text-cyan-300">
-                        {item.id}
-                      </span>
-                      <StatusBadge status={item.severity} />
-                    </div>
-                    <div className="mt-1 text-xs font-medium text-slate-100">
-                      {item.title}
-                    </div>
-                    <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400">
-                      <span>{item.region}</span>
-                      <span>{item.status}</span>
-                    </div>
-                  </button>
-                );
-              })}
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <div className="rounded-lg border border-[#1a3050] bg-[#0a1628] p-3.5">
+            <span className="text-[11px] text-slate-400">Total Investigations</span>
+            <div className="mt-1 font-mono text-2xl font-semibold text-slate-100">
+              {summary?.total_investigations ?? 0}
             </div>
           </div>
-
-          {/* Right: Multi-Agent Workflow Visualization */}
-          <div className="xl:col-span-8 space-y-4">
-            {activeCase && (
-              <motion.div
-                key={activeCase.id}
-                initial={{ opacity: 0.75 }}
-                animate={{ opacity: 1 }}
-                transition={{ duration: 0.2 }}
-                className="rounded-lg border border-[#1a3050] bg-[#0a1628] p-4 space-y-4"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#162b49] pb-3">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Cpu className="h-4 w-4 text-cyan-400" />
-                      <span className="font-mono text-xs font-semibold text-cyan-300">
-                        {activeCase.id}
-                      </span>
-                      <StatusBadge status={activeCase.severity} />
-                      <StatusBadge status={activeCase.status} />
-                    </div>
-                    <h2 className="mt-1.5 text-base font-semibold text-slate-100">
-                      {activeCase.title}
-                    </h2>
-                    <p className="mt-0.5 text-xs text-slate-400">
-                      {activeCase.category} · Target: {activeCase.related_vessel_name} ({activeCase.related_vessel_id})
-                    </p>
-                  </div>
-                </div>
-
-                {/* Horizontal 6-Stage Pipeline Stepper */}
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-                  {AGENT_WORKFLOW_BLUEPRINT.map((agent, idx) => {
-                    const Icon = agent.icon;
-                    const isFocused = expandedAgentId === agent.id;
-                    return (
-                      <button
-                        key={agent.id}
-                        type="button"
-                        onClick={() => setExpandedAgentId(agent.id)}
-                        className={`relative flex flex-col items-start rounded-md border p-2.5 text-left transition ${
-                          isFocused
-                            ? "border-cyan-500/50 bg-[#102647]"
-                            : "border-[#172d4d] bg-[#081324] hover:border-[#244675]"
-                        }`}
-                      >
-                        <div className="flex w-full items-center justify-between">
-                          <span className="font-mono text-[10px] text-cyan-400">
-                            STEP {agent.stageOrder}
-                          </span>
-                          {idx < AGENT_WORKFLOW_BLUEPRINT.length - 1 && (
-                            <ArrowRight className="hidden h-3 w-3 text-slate-600 sm:block" />
-                          )}
-                        </div>
-                        <Icon className="mt-1.5 h-4 w-4 text-slate-200" />
-                        <span className="mt-1 text-[11px] font-semibold leading-tight text-slate-100">
-                          {agent.role}
-                        </span>
-                        <span className="mt-1.5 font-mono text-[9px] text-amber-300/90">
-                          {agent.executionStatus}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Expandable Agent Details */}
-                <div className="space-y-2.5">
-                  {AGENT_WORKFLOW_BLUEPRINT.map((agent) => {
-                    const Icon = agent.icon;
-                    const isOpen = expandedAgentId === agent.id;
-                    const inputs = agent.buildInputs(
-                      activeCase,
-                      linkedVessel,
-                      satHealthQuery.data?.reachable
-                    );
-                    const evidence = agent.buildEvidence(activeCase, linkedVessel);
-
-                    return (
-                      <div
-                        key={agent.id}
-                        className="overflow-hidden rounded-md border border-[#172d4d] bg-[#081324]"
-                      >
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setExpandedAgentId(isOpen ? "" : agent.id)
-                          }
-                          className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition hover:bg-[#0d1c33]"
-                        >
-                          <div className="flex items-center gap-2.5">
-                            <Icon className="h-4 w-4 text-cyan-400" />
-                            <div>
-                              <span className="font-mono text-[10px] text-slate-400">
-                                {agent.id} · STAGE {agent.stageOrder}
-                              </span>
-                              <div className="text-xs font-semibold text-slate-100">
-                                {agent.role}
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`rounded border px-2 py-0.5 font-mono text-[10px] ${
-                                agent.implementationState === "Input Available (CDSE)"
-                                  ? "border-teal-500/35 bg-teal-950/50 text-teal-300"
-                                  : agent.implementationState === "Sample Context Only"
-                                    ? "border-cyan-500/30 bg-cyan-950/40 text-cyan-300"
-                                    : "border-slate-600/40 bg-slate-800/70 text-slate-400"
-                              }`}
-                            >
-                              {agent.implementationState}
-                            </span>
-                            {isOpen ? (
-                              <ChevronUp className="h-4 w-4 text-slate-400" />
-                            ) : (
-                              <ChevronDown className="h-4 w-4 text-slate-400" />
-                            )}
-                          </div>
-                        </button>
-
-                        <AnimatePresence initial={false}>
-                          {isOpen && (
-                            <motion.div
-                              initial={{ height: 0, opacity: 0 }}
-                              animate={{ height: "auto", opacity: 1 }}
-                              exit={{ height: 0, opacity: 0 }}
-                              transition={{ duration: 0.18 }}
-                              className="border-t border-[#142640] px-3.5 py-3 text-xs space-y-3"
-                            >
-                              <p className="text-slate-300">{agent.responsibility}</p>
-
-                              <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#152a48] bg-[#0a172b] px-2.5 py-1.5 text-[11px]">
-                                <div>
-                                  <span className="text-slate-400">Sources: </span>
-                                  <span className="font-mono text-slate-200">
-                                    {agent.dataSources.join(" · ")}
-                                  </span>
-                                </div>
-                                <span className="font-mono text-[10px] text-cyan-300">
-                                  Timestamp:{" "}
-                                  {agent.id === "STG-01" && satHealthQuery.data?.reachable
-                                    ? `CDSE STAC (${satHealthQuery.data.latency_ms} ms)`
-                                    : "Not Executed"}
-                                </span>
-                              </div>
-
-                              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                                <div className="rounded border border-[#152a48] bg-[#0a172b] p-2.5">
-                                  <div className="text-[10px] font-semibold uppercase tracking-wider text-cyan-300">
-                                    Inputs
-                                  </div>
-                                  <ul className="mt-1.5 space-y-1 text-[11px] text-slate-300">
-                                    {inputs.map((inp, idx) => (
-                                      <li key={idx}>• {inp}</li>
-                                    ))}
-                                  </ul>
-                                </div>
-
-                                <div className="rounded border border-[#152a48] bg-[#0a172b] p-2.5">
-                                  <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-300">
-                                    Planned Outputs
-                                  </div>
-                                  <ul className="mt-1.5 space-y-1 text-[11px] text-slate-400">
-                                    {agent.plannedOutputs.map((out, idx) => (
-                                      <li key={idx}>• {out}</li>
-                                    ))}
-                                  </ul>
-                                </div>
-
-                                <div className="rounded border border-[#152a48] bg-[#0a172b] p-2.5">
-                                  <div className="text-[10px] font-semibold uppercase tracking-wider text-teal-300">
-                                    Current Evidence State
-                                  </div>
-                                  <ul className="mt-1.5 space-y-1 text-[11px] text-slate-300">
-                                    {evidence.map((ev, idx) => (
-                                      <li key={idx}>• {ev}</li>
-                                    ))}
-                                  </ul>
-                                </div>
-                              </div>
-                            </motion.div>
-                          )}
-                        </AnimatePresence>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Inter-Agent Communication & Human Operator Approval Gate */}
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  <div className="rounded-md border border-[#172d4d] bg-[#081324] p-3.5 space-y-2 text-xs">
-                    <div className="flex items-center gap-2 font-semibold text-cyan-200">
-                      <MessageSquare className="h-4 w-4 text-cyan-400" />
-                      Inter-Agent Communication Architecture
-                    </div>
-                    <p className="text-[11px] leading-relaxed text-slate-400">
-                      Each stage exchanges typed Pydantic JSON envelopes via an orchestrated state bus rather than free-form chat:
-                    </p>
-                    <ul className="space-y-1 font-mono text-[10px] text-slate-300">
-                      <li>01 &rarr; 03: GeoJSON CFAR target centroids + scene STAC ID</li>
-                      <li>02 &rarr; 03: Interpolated MMSI trajectory windows &amp; gap intervals</li>
-                      <li>03 &rarr; 04/05: Matched/uncorrelated sets (spatial residual &lt; 250 m)</li>
-                      <li>04/05 &rarr; 06: Evidence citations + deterministic rule flags</li>
-                    </ul>
-                  </div>
-
-                  <div className="rounded-md border border-[#172d4d] bg-[#081324] p-3.5 space-y-2.5 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="flex items-center gap-2 font-semibold text-teal-200">
-                        <UserCheck className="h-4 w-4 text-teal-400" />
-                        Operator Approval &amp; Review Concept
-                      </span>
-                      <span className="rounded border border-amber-500/35 bg-amber-950/40 px-2 py-0.5 font-mono text-[10px] text-amber-200">
-                        {operatorGateState}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-400">
-                      No intelligence brief is promoted to official reporting without explicit human-in-the-loop verification against source Sentinel-1 imagery and AIS logs.
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <input
-                        type="text"
-                        value={operatorNotes}
-                        onChange={(e) => setOperatorNotes(e.target.value)}
-                        placeholder="Add analyst verification note (local UI preview)..."
-                        className="flex-1 min-w-[180px] rounded border border-[#1d365a] bg-[#0a1628] px-2.5 py-1 text-[11px] text-slate-100 placeholder:text-slate-500"
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setOperatorGateState((prev) =>
-                            prev === "Awaiting Pipeline Connection"
-                              ? "Queued for Analyst Review"
-                              : "Awaiting Pipeline Connection"
-                          )
-                        }
-                        className="rounded border border-teal-500/40 bg-[#0d2834] px-2.5 py-1 text-[11px] font-medium text-teal-200 transition hover:bg-[#123848]"
-                      >
-                        Toggle Gate Preview
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-start gap-2.5 rounded-md border border-dashed border-[#24416b] bg-[#081324] p-3 text-xs text-slate-400">
-                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-                  <div>
-                    <span className="font-semibold text-slate-200">
-                      Integrity Policy:
-                    </span>{" "}
-                    Autonomous agent execution is not yet connected (`AI_AGENTS_ENABLED=false`). No synthetic confidence scores or simulated AI conclusions are produced.
-                  </div>
-                </div>
-              </motion.div>
-            )}
+          <div className="rounded-lg border border-sky-500/35 bg-[#091c34] p-3.5">
+            <span className="text-[11px] text-sky-300">Active Workflows</span>
+            <div className="mt-1 font-mono text-2xl font-semibold text-sky-200">
+              {summary?.active_investigations ?? 0}
+            </div>
+          </div>
+          <div className="rounded-lg border border-emerald-500/35 bg-[#081d22] p-3.5">
+            <span className="text-[11px] text-emerald-300">Completed</span>
+            <div className="mt-1 font-mono text-2xl font-semibold text-emerald-300">
+              {summary?.completed_investigations ?? 0}
+            </div>
+          </div>
+          <div className="rounded-lg border border-amber-500/35 bg-[#1e180c] p-3.5">
+            <span className="text-[11px] text-amber-300">Requiring Review</span>
+            <div className="mt-1 font-mono text-2xl font-semibold text-amber-300">
+              {summary?.requiring_review_count ?? 0}
+            </div>
+          </div>
+          <div className="rounded-lg border border-slate-500/35 bg-[#0d182b] p-3.5">
+            <span className="text-[11px] text-slate-300">Insufficient Evidence</span>
+            <div className="mt-1 font-mono text-2xl font-semibold text-slate-200">
+              {summary?.insufficient_evidence_count ?? 0}
+            </div>
           </div>
         </div>
       )}
+
+      {/* Orchestrator Launch Control Panel */}
+      <div className="space-y-3 rounded-lg border border-[#1a3050] bg-[#0a1628] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#162b49] pb-2.5">
+          <div className="flex items-center gap-2 text-xs font-semibold text-slate-100">
+            <GitBranch className="h-4 w-4 text-cyan-400" />
+            Launch Coordinated 6-Agent Investigation
+          </div>
+          <div className="flex items-center gap-1.5 text-[11px]">
+            {(["ANOMALY", "VESSEL_MMSI", "SAR_DETECTION"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setTriggerMode(m)}
+                className={`rounded border px-2.5 py-1 font-mono text-[10px] transition ${
+                  triggerMode === m
+                    ? "border-cyan-500/50 bg-[#122e52] text-cyan-200"
+                    : "border-[#1a3050] bg-[#081324] text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                {m === "ANOMALY" ? "By Phase 6 Anomaly" : m === "VESSEL_MMSI" ? "By Vessel MMSI" : "By SAR Detection"}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
+          {triggerMode === "ANOMALY" && (
+            <div className="md:col-span-8">
+              <label htmlFor="inv-anomaly" className="mb-1 block text-[11px] text-slate-400">
+                Persisted Phase 6 Anomaly Record
+              </label>
+              <select
+                id="inv-anomaly"
+                value={selectedAnomalyId}
+                onChange={(e) => setSelectedAnomalyId(e.target.value)}
+                className="w-full rounded border border-[#1d365a] bg-[#081324] px-2.5 py-1.5 font-mono text-xs text-slate-100"
+              >
+                {anomalies.length === 0 ? (
+                  <option value="">No Phase 6 anomalies stored yet (run Anomaly Detection first)</option>
+                ) : (
+                  anomalies.map((a) => (
+                    <option key={a.anomaly_id} value={a.anomaly_id}>
+                      {a.anomaly_id} · {a.category} ({a.severity}) ·{" "}
+                      {a.mmsi ? `MMSI ${a.mmsi}` : a.sar_detection_id ?? ""}
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+          )}
+
+          {triggerMode === "VESSEL_MMSI" && (
+            <div className="md:col-span-8">
+              <label htmlFor="inv-mmsi" className="mb-1 block text-[11px] text-slate-400">
+                Target Vessel MMSI (from stored AIS or anomalies)
+              </label>
+              <input
+                id="inv-mmsi"
+                type="text"
+                value={inputMmsi}
+                onChange={(e) => setInputMmsi(e.target.value)}
+                placeholder="e.g. 230989380"
+                className="w-full rounded border border-[#1d365a] bg-[#081324] px-2.5 py-1.5 font-mono text-xs text-slate-100"
+              />
+            </div>
+          )}
+
+          {triggerMode === "SAR_DETECTION" && (
+            <>
+              <div className="md:col-span-5">
+                <label htmlFor="inv-sar-job" className="mb-1 block text-[11px] text-slate-400">
+                  Phase 4 SAR Job
+                </label>
+                <select
+                  id="inv-sar-job"
+                  value={selectedSarJobId}
+                  onChange={(e) => setSelectedSarJobId(e.target.value)}
+                  className="w-full rounded border border-[#1d365a] bg-[#081324] px-2.5 py-1.5 font-mono text-xs text-slate-100"
+                >
+                  {completedJobs.map((j) => (
+                    <option key={j.job_id} value={j.job_id}>
+                      {j.job_id} ({j.detections_count} det)
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="md:col-span-3">
+                <label htmlFor="inv-det-id" className="mb-1 block text-[11px] text-slate-400">
+                  SAR Detection ID
+                </label>
+                <input
+                  id="inv-det-id"
+                  type="text"
+                  value={inputDetectionId}
+                  onChange={(e) => setInputDetectionId(e.target.value)}
+                  placeholder="DET-001"
+                  className="w-full rounded border border-[#1d365a] bg-[#081324] px-2.5 py-1.5 font-mono text-xs text-slate-100"
+                />
+              </div>
+            </>
+          )}
+
+          <div className="flex flex-wrap items-end justify-between gap-2 md:col-span-4">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-300">
+              <input
+                type="checkbox"
+                checked={forceReinvestigate}
+                onChange={(e) => setForceReinvestigate(e.target.checked)}
+                className="rounded border-[#1d365a] bg-[#081324]"
+              />
+              <span>Force New Run</span>
+            </label>
+
+            <button
+              type="button"
+              disabled={running}
+              onClick={() => void handleLaunchInvestigation()}
+              className="inline-flex items-center gap-1.5 rounded-md border border-cyan-500/50 bg-[#0d2d4f] px-3.5 py-1.5 text-xs font-semibold text-cyan-200 transition hover:bg-[#13406e] disabled:opacity-55"
+            >
+              <Play className="h-3.5 w-3.5" />
+              {running ? "Executing 6 Agents..." : "Run Investigation"}
+            </button>
+          </div>
+        </div>
+
+        {llm && !llm.configured && (
+          <div className="rounded border border-amber-500/30 bg-amber-950/20 px-3 py-2 text-[11px] text-amber-200/90">
+            {llm.note}
+          </div>
+        )}
+
+        {actionError && (
+          <div className="flex items-start gap-2 rounded border border-rose-500/40 bg-rose-950/35 p-3 text-xs text-rose-200">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+            <span>{actionError}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Main Split: History Queue (left) + Full Investigation Inspector (right) */}
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        {/* Recent Investigation History */}
+        <div className="rounded-lg border border-[#1a3050] bg-[#0a1628] xl:col-span-4">
+          <div className="space-y-2.5 border-b border-[#162b49] p-3.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-100">
+                Investigation History ({filteredHistory.length})
+              </span>
+              <label className="inline-flex cursor-pointer items-center gap-1 text-[10px] text-amber-300">
+                <input
+                  type="checkbox"
+                  checked={onlyReviewFilter}
+                  onChange={(e) => setOnlyReviewFilter(e.target.checked)}
+                />
+                Review Only
+              </label>
+            </div>
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-2 top-1.5 h-3.5 w-3.5 text-slate-400" />
+                <input
+                  type="text"
+                  value={historySearch}
+                  onChange={(e) => setHistorySearch(e.target.value)}
+                  placeholder="Search ID, MMSI, anomaly..."
+                  aria-label="Search investigation history"
+                  className="w-full rounded border border-[#1d365a] bg-[#081324] py-1 pl-7 pr-2 text-[11px] text-slate-100"
+                />
+              </div>
+              <select
+                value={historyStatusFilter}
+                onChange={(e) => setHistoryStatusFilter(e.target.value)}
+                aria-label="Filter investigations by status"
+                className="rounded border border-[#1d365a] bg-[#081324] px-2 py-1 text-[11px] text-slate-100"
+              >
+                <option value="ALL">All Status</option>
+                <option value="COMPLETED">COMPLETED</option>
+                <option value="INSUFFICIENT_EVIDENCE">INSUFFICIENT_EVIDENCE</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="max-h-[760px] divide-y divide-[#132642] overflow-y-auto">
+            {filteredHistory.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-400">
+                No AI investigations recorded yet. Select a Phase 6 anomaly above and click Run Investigation.
+              </div>
+            ) : (
+              filteredHistory.map((inv) => {
+                const isSel = activeInv?.investigation_id === inv.investigation_id;
+                return (
+                  <button
+                    key={inv.investigation_id}
+                    type="button"
+                    onClick={() => void handleSelectInvestigation(inv)}
+                    className={`w-full p-3.5 text-left transition ${
+                      isSel ? "bg-[#11274a]" : "hover:bg-[#0e1e36]"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="font-mono text-[11px] font-semibold text-cyan-300">
+                        {inv.investigation_id}
+                      </span>
+                      <span
+                        className={`rounded border px-1.5 py-0.5 font-mono text-[9px] font-semibold ${
+                          INV_STATUS_BADGE[inv.status]
+                        }`}
+                      >
+                        {inv.status}
+                      </span>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[10px] text-slate-300">
+                      <span>{inv.trigger_type}</span>
+                      {inv.related_anomaly_id && <span>· {inv.related_anomaly_id}</span>}
+                      {inv.mmsi && <span>· MMSI {inv.mmsi}</span>}
+                    </div>
+                    <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-slate-400">
+                      <span>
+                        Conf: {inv.overall_confidence}
+                        {inv.requires_review ? " · REVIEW NEEDED" : ""}
+                      </span>
+                      <span>{fmtUtc(inv.updated_at)}</span>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        {/* Full Investigation Inspector */}
+        <div className="space-y-5 xl:col-span-8">
+          {!activeInv ? (
+            <div className="flex min-h-[420px] flex-col items-center justify-center rounded-lg border border-[#1a3050] bg-[#0a1628] p-8 text-center text-xs text-slate-400">
+              <Bot className="mb-2 h-8 w-8 text-slate-500" />
+              Select an investigation from history or trigger a new 6-agent LangGraph investigation above.
+            </div>
+          ) : (
+            <>
+              {/* Header & Metadata */}
+              <div className="space-y-3 rounded-lg border border-[#1a3050] bg-[#0a1628] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#162b49] pb-2.5">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-sm font-semibold text-cyan-300">
+                        {activeInv.investigation_id}
+                      </span>
+                      <span
+                        className={`rounded border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                          INV_STATUS_BADGE[activeInv.status]
+                        }`}
+                      >
+                        {activeInv.status}
+                      </span>
+                      <span
+                        className={`rounded border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                          CONF_BADGE[activeInv.overall_confidence]
+                        }`}
+                      >
+                        CONFIDENCE: {activeInv.overall_confidence}
+                      </span>
+                      {activeInv.requires_review && (
+                        <span className="rounded border border-amber-500/45 bg-amber-950/50 px-2 py-0.5 font-mono text-[10px] text-amber-200">
+                          REQUIRES ANALYST REVIEW
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 font-mono text-[10px] text-slate-400">
+                      {activeInv.confidence_rationale} · Requests: {activeInv.investigation_count}x ·{" "}
+                      {fmtUtc(activeInv.updated_at)} UTC
+                    </p>
+                  </div>
+                </div>
+
+                {/* Final Report Viewer */}
+                <div className="rounded border border-[#1a375e] bg-[#071222] p-3.5 text-xs">
+                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
+                      <FileText className="h-3.5 w-3.5" />
+                      Investigation Report Agent Synthesis
+                    </span>
+                    <span className="font-mono text-[10px] text-slate-400">
+                      {activeInv.llm_provider_used} ({activeInv.llm_status})
+                    </span>
+                  </div>
+                  <p className="whitespace-pre-line leading-relaxed text-slate-200">
+                    {activeInv.final_explanation}
+                  </p>
+
+                  {activeInv.recommended_next_steps.length > 0 && (
+                    <div className="mt-3 border-t border-[#162b49] pt-2.5">
+                      <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-teal-300">
+                        Recommended Next Steps
+                      </div>
+                      <ul className="list-disc space-y-1 pl-4 text-[11px] text-slate-300">
+                        {activeInv.recommended_next_steps.map((step, i) => (
+                          <li key={i}>{step}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Agent Execution Timeline */}
+              <div className="rounded-lg border border-[#1a3050] bg-[#0a1628] p-4">
+                <div className="mb-3 flex items-center gap-2 text-xs font-semibold text-slate-200">
+                  <Clock className="h-4 w-4 text-cyan-400" />
+                  LangGraph Agent Execution Timeline ({activeInv.agent_timeline.length} Nodes)
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {activeInv.agent_timeline.map((step) => (
+                    <button
+                      key={step.agent_id}
+                      type="button"
+                      onClick={() => setSelectedAgentId(step.agent_id)}
+                      className={`rounded border p-2.5 text-left text-xs transition ${
+                        selectedAgentId === step.agent_id
+                          ? "border-cyan-500/55 bg-[#102647]"
+                          : "border-[#162b49] bg-[#081324] hover:border-cyan-500/30"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1 font-mono text-[10px]">
+                        <span className="text-cyan-300">
+                          0{step.step_order}. {step.agent_name}
+                        </span>
+                        <span className="text-slate-400">{step.duration_ms.toFixed(1)} ms</span>
+                      </div>
+                      <div className="mt-1 flex items-center justify-between gap-1">
+                        <span className="rounded border border-slate-600/50 bg-[#0a1628] px-1.5 py-0.5 font-mono text-[9px] text-slate-300">
+                          {step.workflow_state}
+                        </span>
+                        <span
+                          className={`font-mono text-[9px] uppercase ${
+                            step.status === "completed"
+                              ? "text-emerald-300"
+                              : step.status === "partial"
+                              ? "text-amber-300"
+                              : "text-slate-400"
+                          }`}
+                        >
+                          {step.status}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 line-clamp-2 text-[11px] text-slate-300">{step.summary}</p>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Selected Individual Agent Findings */}
+                {selectedAgentFinding && (
+                  <div className="mt-3 rounded border border-[#183358] bg-[#081324] p-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#142847] pb-2">
+                      <div>
+                        <span className="font-semibold text-cyan-200">
+                          {selectedAgentFinding.agent_name}
+                        </span>
+                        <span className="ml-2 text-[11px] text-slate-400">
+                          {selectedAgentFinding.role}
+                        </span>
+                      </div>
+                      <span className="font-mono text-[10px] uppercase text-slate-300">
+                        Status: {selectedAgentFinding.status}
+                      </span>
+                    </div>
+                    <div className="mt-2 grid grid-cols-1 gap-3 md:grid-cols-2">
+                      <div>
+                        <div className="mb-1 text-[10px] font-semibold uppercase text-emerald-300">
+                          Agent Observations
+                        </div>
+                        {selectedAgentFinding.key_observations.length === 0 ? (
+                          <p className="text-[11px] text-slate-400">None recorded.</p>
+                        ) : (
+                          <ul className="list-disc space-y-1 pl-4 text-[11px] text-slate-200">
+                            {selectedAgentFinding.key_observations.map((o, i) => (
+                              <li key={i}>{o}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                      <div>
+                        <div className="mb-1 text-[10px] font-semibold uppercase text-amber-300">
+                          Data Gaps / Limitations
+                        </div>
+                        {selectedAgentFinding.data_gaps.length === 0 ? (
+                          <p className="text-[11px] text-slate-400">No gaps noted by this agent.</p>
+                        ) : (
+                          <ul className="list-disc space-y-1 pl-4 text-[11px] text-amber-200/90">
+                            {selectedAgentFinding.data_gaps.map((g, i) => (
+                              <li key={i}>{g}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Evidence Verification Matrix (Verified vs Unverified vs Missing vs Contradictions) */}
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div className="rounded-lg border border-emerald-500/30 bg-[#081b1f] p-3.5 text-xs">
+                  <div className="mb-1.5 flex items-center gap-1.5 font-semibold text-emerald-300">
+                    <ShieldCheck className="h-4 w-4" />
+                    Verified Observations ({activeInv.verified_observations.length})
+                  </div>
+                  <ul className="max-h-40 list-disc space-y-1 overflow-y-auto pl-4 text-[11px] text-slate-200">
+                    {activeInv.verified_observations.map((v, i) => (
+                      <li key={i}>{v}</li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="rounded-lg border border-sky-500/30 bg-[#08172b] p-3.5 text-xs">
+                  <div className="mb-1.5 flex items-center gap-1.5 font-semibold text-sky-300">
+                    <HelpCircle className="h-4 w-4" />
+                    Unverified Claims / Hypotheses ({activeInv.unverified_claims.length})
+                  </div>
+                  <ul className="max-h-40 list-disc space-y-1 overflow-y-auto pl-4 text-[11px] text-slate-200">
+                    {activeInv.unverified_claims.map((u, i) => (
+                      <li key={i}>{u}</li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="rounded-lg border border-amber-500/30 bg-[#1a150b] p-3.5 text-xs">
+                  <div className="mb-1.5 flex items-center gap-1.5 font-semibold text-amber-300">
+                    <AlertTriangle className="h-4 w-4" />
+                    Missing Evidence ({activeInv.missing_evidence.length})
+                  </div>
+                  {activeInv.missing_evidence.length === 0 ? (
+                    <p className="text-[11px] text-slate-400">No missing evidence flagged.</p>
+                  ) : (
+                    <ul className="max-h-40 list-disc space-y-1 overflow-y-auto pl-4 text-[11px] text-amber-100/90">
+                      {activeInv.missing_evidence.map((m, i) => (
+                        <li key={i}>{m}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div className="rounded-lg border border-rose-500/30 bg-[#1e0d1a] p-3.5 text-xs">
+                  <div className="mb-1.5 flex items-center gap-1.5 font-semibold text-rose-300">
+                    <AlertOctagon className="h-4 w-4" />
+                    Contradictory Evidence ({activeInv.contradictory_evidence.length})
+                  </div>
+                  {activeInv.contradictory_evidence.length === 0 ? (
+                    <p className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                      No cross-agent contradictions detected.
+                    </p>
+                  ) : (
+                    <ul className="max-h-40 list-disc space-y-1 overflow-y-auto pl-4 text-[11px] text-rose-200">
+                      {activeInv.contradictory_evidence.map((c, i) => (
+                        <li key={i}>{c}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+
+              {/* Investigation Map + Satellite & AIS Source References */}
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+                <div className="lg:col-span-7">
+                  <GeospatialViewport
+                    title={`Investigation Spatial Context (${activeInv.investigation_id})`}
+                    vessels={[]}
+                    aisVessels={mapAisVessels}
+                    anomalies={mapAnomalies}
+                    center={mapViewport.center}
+                    zoom={mapViewport.zoom}
+                    heightClass="h-[360px]"
+                  />
+                </div>
+
+                <div className="space-y-3 rounded-lg border border-[#1a3050] bg-[#0a1628] p-4 text-xs lg:col-span-5">
+                  <div className="flex items-center gap-2 font-semibold text-slate-100">
+                    <Satellite className="h-4 w-4 text-cyan-400" />
+                    Satellite &amp; AIS References
+                  </div>
+
+                  <div className="rounded border border-[#162b49] bg-[#081324] p-2.5">
+                    <div className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase text-cyan-300">
+                      <Radar className="h-3.5 w-3.5" />
+                      Satellite References ({activeInv.satellite_references.length})
+                    </div>
+                    {activeInv.satellite_references.length === 0 ? (
+                      <p className="text-[11px] text-slate-400">No linked Sentinel-1 SAR scenes.</p>
+                    ) : (
+                      <pre className="max-h-32 overflow-auto font-mono text-[9px] text-slate-300">
+                        {JSON.stringify(activeInv.satellite_references, null, 2)}
+                      </pre>
+                    )}
+                  </div>
+
+                  <div className="rounded border border-[#162b49] bg-[#081324] p-2.5">
+                    <div className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase text-sky-300">
+                      <Ship className="h-3.5 w-3.5" />
+                      AIS References ({activeInv.ais_references.length})
+                    </div>
+                    {activeInv.ais_references.length === 0 ? (
+                      <p className="text-[11px] text-slate-400">No AIS vessel pings matched to this target.</p>
+                    ) : (
+                      <pre className="max-h-32 overflow-auto font-mono text-[9px] text-slate-300">
+                        {JSON.stringify(activeInv.ais_references, null, 2)}
+                      </pre>
+                    )}
+                  </div>
+
+                  <div className="flex items-start gap-2 rounded border border-dashed border-[#24416b] bg-[#081324] p-2 text-[10px] text-slate-400">
+                    <Compass className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cyan-400" />
+                    <span>
+                      Correlation ID: {activeInv.related_correlation_id ?? "None"} · Target Detections:{" "}
+                      {activeInv.related_sar_detection_ids.join(", ") || "None"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
     </div>
   );
 };

@@ -244,8 +244,8 @@ export const Globe3D: React.FC<Globe3DProps> = ({
               const target = targetLookupRef.current.get(tId);
               if (target) onSelectTargetRef.current?.(target);
             } else if (entityId.startsWith("ais:")) {
-              const mmsi = entityId.replace("ais:", "");
-              const ais = aisLookupRef.current.get(mmsi);
+              const mmsiKey = entityId.slice(4);
+              const ais = aisLookupRef.current.get(mmsiKey);
               if (ais) onSelectAisRef.current?.(ais);
             } else if (entityId.startsWith("corr:")) {
               const cId = entityId.replace("corr:", "");
@@ -474,11 +474,12 @@ export const Globe3D: React.FC<Globe3DProps> = ({
     }
 
     // Live AIS Vessel Broadcasts (sky-blue circles)
-    for (const v of aisVessels) {
-      aisLookupRef.current.set(v.mmsi, v);
+    aisVessels.forEach((v, idx) => {
+      const entityKey = `${v.mmsi}:${v.ais_timestamp}:${idx}`;
+      aisLookupRef.current.set(entityKey, v);
       const isSel = selectedAisMmsi === v.mmsi;
       viewer.entities.add({
-        id: `ais:${v.mmsi}`,
+        id: `ais:${entityKey}`,
         position: Cesium.Cartesian3.fromDegrees(v.longitude, v.latitude),
         point: {
           pixelSize: isSel ? 12 : 8,
@@ -496,7 +497,7 @@ export const Globe3D: React.FC<Globe3DProps> = ({
           distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 2_500_000),
         },
       });
-    }
+    });
 
     // Correlated SAR Targets + Match Link Polylines
     for (const ct of correlatedTargets) {

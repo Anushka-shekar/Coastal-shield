@@ -779,3 +779,106 @@ export interface AnomalySummaryStats {
   by_evaluation_status: Record<string, number>;
   recent_anomalies: AnomalyRecord[];
 }
+
+// Phase 7: Multi-Agent AI Maritime Investigation
+export type AiInvestigationStatus =
+  | "CREATED"
+  | "IN_PROGRESS"
+  | "EVIDENCE_COLLECTION"
+  | "VERIFICATION"
+  | "COMPLETED"
+  | "INSUFFICIENT_EVIDENCE"
+  | "FAILED";
+
+export type AgentRunStatus = "completed" | "partial" | "insufficient_data" | "failed";
+
+export interface LlmProviderStatus {
+  configured: boolean;
+  provider: string;
+  model: string | null;
+  status: "ready" | "unavailable";
+  note: string;
+}
+
+export interface AgentTimelineStep {
+  step_order: number;
+  agent_id: string;
+  agent_name: string;
+  workflow_state: AiInvestigationStatus;
+  status: AgentRunStatus;
+  started_at: string;
+  completed_at: string;
+  duration_ms: number;
+  summary: string;
+}
+
+export interface AgentFinding {
+  agent_id: string;
+  agent_name: string;
+  role: string;
+  status: AgentRunStatus;
+  summary: string;
+  key_observations: string[];
+  data_gaps: string[];
+  evidence_refs: string[];
+  structured_data: Record<string, unknown>;
+}
+
+export interface AiInvestigationRequest {
+  anomaly_id?: string | null;
+  mmsi?: string | null;
+  sar_job_id?: string | null;
+  sar_detection_id?: string | null;
+  force_reinvestigate?: boolean;
+}
+
+export interface AiInvestigationResult {
+  investigation_id: string;
+  dedup_key: string;
+  trigger_type: "ANOMALY" | "VESSEL_MMSI" | "SAR_DETECTION";
+  related_anomaly_id: string | null;
+  related_sar_job_id: string | null;
+  related_scene_id: string | null;
+  related_correlation_id: string | null;
+  related_sar_detection_ids: string[];
+  mmsi: string | null;
+  vessel_name: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  created_at: string;
+  updated_at: string;
+  investigation_count: number;
+  status: AiInvestigationStatus;
+  requires_review: boolean;
+  overall_confidence: AnomalyConfidenceLevel;
+  confidence_rationale: string;
+  llm_provider_used: string;
+  llm_status: "used" | "unavailable_fallback";
+  llm_note: string;
+  agent_timeline: AgentTimelineStep[];
+  agent_findings: AgentFinding[];
+  verified_observations: string[];
+  unverified_claims: string[];
+  missing_evidence: string[];
+  contradictory_evidence: string[];
+  final_explanation: string;
+  recommended_next_steps: string[];
+  satellite_references: Array<Record<string, unknown>>;
+  ais_references: Array<Record<string, unknown>>;
+  is_test_data: boolean;
+}
+
+export interface AiInvestigationListResponse {
+  investigations: AiInvestigationResult[];
+  total: number;
+}
+
+export interface AiInvestigationSummaryResponse {
+  total_investigations: number;
+  active_investigations: number;
+  completed_investigations: number;
+  requiring_review_count: number;
+  insufficient_evidence_count: number;
+  llm_status: LlmProviderStatus;
+  recent_investigations: AiInvestigationResult[];
+}

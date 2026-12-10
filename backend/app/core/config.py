@@ -71,6 +71,18 @@ class Settings(BaseSettings):
     ais_default_max_distance_km: float = 5.0
     ais_default_max_time_diff_minutes: float = 90.0
 
+    # Phase 7 Multi-Agent AI Investigation & Optional LLM Provider Configuration
+    llm_provider: str = "auto"  # auto | openai | gemini | ollama | none
+    openai_api_key: str = ""
+    openai_base_url: str = "https://api.openai.com/v1"
+    openai_model: str = "gpt-4o-mini"
+    gemini_api_key: str = ""
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
+    gemini_model: str = "gemini-2.5-flash"
+    ollama_base_url: str = ""
+    ollama_model: str = "llama3.1"
+    llm_timeout_seconds: float = 25.0
+
     model_config = SettingsConfigDict(
         env_file=(str(Path(__file__).resolve().parents[2] / ".env"), ".env"),
         env_file_encoding="utf-8",

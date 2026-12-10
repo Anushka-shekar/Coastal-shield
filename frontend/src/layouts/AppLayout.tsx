@@ -41,7 +41,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Vessel Intelligence", to: "/vessel-intelligence", icon: Ship },
   { label: "Investigation Center", to: "/investigations", icon: FolderSearch },
   { label: "Environmental Monitoring", to: "/environmental", icon: Waves },
-  { label: "AI Intelligence", to: "/ai-intelligence", icon: Bot },
+  { label: "AI Investigation Centre", to: "/ai-intelligence", icon: Bot },
   { label: "Reports", to: "/reports", icon: FileText },
   { label: "Settings", to: "/settings", icon: Settings },
 ];

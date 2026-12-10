@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Activity,
   AlertOctagon,
   AlertTriangle,
+  Bot,
   CheckCircle2,
   Clock,
   Crosshair,
@@ -91,6 +93,7 @@ function formatShortUtc(raw: string | null | undefined): string {
 }
 
 export const AnomalyDetectionPage: React.FC = () => {
+  const navigate = useNavigate();
   const summaryQuery = useApiQuery((signal) => apiClient.getAnomalySummary(signal), []);
   const anomaliesQuery = useApiQuery((signal) => apiClient.listAnomalies(undefined, signal), []);
   const historyQuery = useApiQuery((signal) => apiClient.getAnomalyHistory(undefined, signal), []);
@@ -726,13 +729,25 @@ export const AnomalyDetectionPage: React.FC = () => {
                 <span className="font-mono text-xs font-semibold text-cyan-300">
                   {selectedAnomaly.category}
                 </span>
-                <span
-                  className={`rounded border px-2 py-0.5 font-mono text-[10px] ${
-                    EVAL_STATUS_BADGE_CLASS[selectedAnomaly.evaluation_status]
-                  }`}
-                >
-                  {selectedAnomaly.evaluation_status}
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`rounded border px-2 py-0.5 font-mono text-[10px] ${
+                      EVAL_STATUS_BADGE_CLASS[selectedAnomaly.evaluation_status]
+                    }`}
+                  >
+                    {selectedAnomaly.evaluation_status}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate(`/ai-intelligence?anomaly_id=${encodeURIComponent(selectedAnomaly.anomaly_id)}`)
+                    }
+                    className="inline-flex items-center gap-1 rounded border border-cyan-500/45 bg-[#0e2d4f] px-2 py-0.5 font-mono text-[10px] font-semibold text-cyan-200 transition hover:bg-[#14406e]"
+                  >
+                    <Bot className="h-3 w-3" />
+                    Investigate with AI Agents
+                  </button>
+                </div>
               </div>
 
               {/* Plain-English Explanation */}

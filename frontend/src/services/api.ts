@@ -4,6 +4,10 @@ import type {
   AisFetchResponse,
   AisProvidersResponse,
   AisVesselReport,
+  AiInvestigationListResponse,
+  AiInvestigationRequest,
+  AiInvestigationResult,
+  AiInvestigationSummaryResponse,
   AnomalyAnalysisRequest,
   AnomalyAnalysisResponse,
   AnomalyCategory,
@@ -21,6 +25,7 @@ import type {
   EnvironmentAlertsResponse,
   HealthResponse,
   InvestigationListResponse,
+  LlmProviderStatus,
   ReportListResponse,
   SarDetectionsResponse,
   SarJobListResponse,
@@ -382,4 +387,64 @@ export const apiClient = {
     const qs = sarJobId ? `?sar_job_id=${encodeURIComponent(sarJobId)}` : "";
     return fetchJson<AnomalyHistoryResponse>(`/anomalies/history${qs}`, signal);
   },
+
+  // Phase 7 Multi-Agent AI Maritime Investigations
+  getAiLlmStatus: (signal?: AbortSignal) =>
+    fetchJson<LlmProviderStatus>("/ai-investigations/llm-status", signal),
+
+  getAiInvestigationSummary: (signal?: AbortSignal) =>
+    fetchJson<AiInvestigationSummaryResponse>("/ai-investigations/summary", signal),
+
+  runAiInvestigation: async (
+    payload: AiInvestigationRequest
+  ): Promise<AiInvestigationResult> => {
+    const response = await fetch(`${API_BASE_URL}/ai-investigations/run`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) {
+      let detail = `${response.status} ${response.statusText}`;
+      try {
+        const body = (await response.json()) as { detail?: string };
+        if (body?.detail) detail = body.detail;
+      } catch {
+        // Ignore parse failure
+      }
+      throw new Error(detail);
+    }
+    return (await response.json()) as AiInvestigationResult;
+  },
+
+  listAiInvestigations: (
+    params?: {
+      status?: string;
+      requires_review?: boolean;
+      mmsi?: string;
+      search?: string;
+    },
+    signal?: AbortSignal
+  ) => {
+    const query = new URLSearchParams();
+    if (params?.status && params.status !== "ALL") query.set("status", params.status);
+    if (typeof params?.requires_review === "boolean") {
+      query.set("requires_review", String(params.requires_review));
+    }
+    if (params?.mmsi) query.set("mmsi", params.mmsi);
+    if (params?.search?.trim()) query.set("search", params.search.trim());
+    const qs = query.toString();
+    return fetchJson<AiInvestigationListResponse>(
+      `/ai-investigations${qs ? `?${qs}` : ""}`,
+      signal
+    );
+  },
+
+  getAiInvestigationDetail: (investigationId: string, signal?: AbortSignal) =>
+    fetchJson<AiInvestigationResult>(
+      `/ai-investigations/${encodeURIComponent(investigationId)}`,
+      signal
+    ),
 };

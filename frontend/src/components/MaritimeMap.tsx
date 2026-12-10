@@ -780,11 +780,11 @@ export const MaritimeMap: React.FC<MaritimeMapProps> = ({
           })}
 
           {/* Phase 5 Live AIS Vessel Broadcasts (Directional Ship Arrows) */}
-          {aisVessels.map((v) => {
+          {aisVessels.map((v, idx) => {
             const isSel = selectedAisMmsi === v.mmsi;
             return (
               <Marker
-                key={`ais-${v.mmsi}`}
+                key={`ais-${v.mmsi}-${v.ais_timestamp}-${idx}`}
                 position={[v.latitude, v.longitude]}
                 icon={createAisVesselIcon(v.course_deg ?? v.heading_deg, isSel)}
                 eventHandlers={{

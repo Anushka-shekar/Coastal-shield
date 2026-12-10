@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import (
+    ai_investigations,
     ais,
     anomalies,
     coverage,
@@ -47,6 +48,7 @@ def create_app() -> FastAPI:
     application.include_router(satellite.router, prefix=prefix)
     application.include_router(ais.router, prefix=prefix)
     application.include_router(anomalies.router, prefix=prefix)
+    application.include_router(ai_investigations.router, prefix=prefix)
     application.include_router(reports.router, prefix=prefix)
 
     init_db()

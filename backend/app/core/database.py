@@ -58,6 +58,7 @@ def init_db() -> None:
         return
     # Import models so metadata registers all mapped tables before create_all
     import app.models.anomaly  # noqa: F401
+    import app.models.ai_investigation  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
 
