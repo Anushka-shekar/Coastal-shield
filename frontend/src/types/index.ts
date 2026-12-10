@@ -826,6 +826,7 @@ export interface AgentFinding {
 
 export interface AiInvestigationRequest {
   anomaly_id?: string | null;
+  correlation_id?: string | null;
   mmsi?: string | null;
   sar_job_id?: string | null;
   sar_detection_id?: string | null;
@@ -835,7 +836,7 @@ export interface AiInvestigationRequest {
 export interface AiInvestigationResult {
   investigation_id: string;
   dedup_key: string;
-  trigger_type: "ANOMALY" | "VESSEL_MMSI" | "SAR_DETECTION";
+  trigger_type: "ANOMALY" | "VESSEL_MMSI" | "SAR_DETECTION" | "SAR_AIS_CASE";
   related_anomaly_id: string | null;
   related_sar_job_id: string | null;
   related_scene_id: string | null;

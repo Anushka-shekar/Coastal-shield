@@ -72,6 +72,7 @@ def _make_dedup_key(
     *,
     trigger_type: str,
     anomaly_id: Optional[str],
+    correlation_id: Optional[str],
     mmsi: Optional[str],
     sar_job_id: Optional[str],
     sar_detection_id: Optional[str],
@@ -81,6 +82,7 @@ def _make_dedup_key(
         [
             trigger_type,
             anomaly_id or "",
+            correlation_id or "",
             mmsi or "",
             sar_job_id or "",
             sar_detection_id or "",
@@ -150,7 +152,7 @@ def _resolve_inputs(request: AiInvestigationRequest) -> dict[str, Any]:
     coords: Optional[tuple[float, float]] = None
 
     if request.anomaly_id and request.anomaly_id.strip():
-        trigger_type: Literal["ANOMALY", "VESSEL_MMSI", "SAR_DETECTION"] = "ANOMALY"
+        trigger_type: Literal["ANOMALY", "VESSEL_MMSI", "SAR_DETECTION", "SAR_AIS_CASE"] = "ANOMALY"
         primary_anomaly = get_anomaly_detail(request.anomaly_id.strip())
         coords = (primary_anomaly.latitude, primary_anomaly.longitude)
         if primary_anomaly.mmsi and not mmsi:
@@ -166,6 +168,35 @@ def _resolve_inputs(request: AiInvestigationRequest) -> dict[str, Any]:
             b = load_ais_batch(primary_anomaly.ais_batch_id)
             if b is not None:
                 ais_batches_map[b.batch_id] = b
+    elif request.correlation_id and request.correlation_id.strip():
+        trigger_type = "SAR_AIS_CASE"
+        correlation = load_correlation(request.correlation_id.strip())
+        if correlation is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Correlation case '{request.correlation_id.strip()}' not found.",
+            )
+        if not sar_job_id:
+            sar_job_id = correlation.sar_job_id
+        if correlation.ais_batch_id:
+            b = load_ais_batch(correlation.ais_batch_id)
+            if b is not None:
+                ais_batches_map[b.batch_id] = b
+        priority_targets = [
+            t
+            for t in correlation.targets
+            if t.status in ("UNMATCHED_WITH_AIS_COVERAGE", "AMBIGUOUS", "MATCHED")
+        ]
+        if priority_targets:
+            target_detection_ids.extend([t.detection_id for t in priority_targets[:5]])
+            coords = (priority_targets[0].sar_latitude, priority_targets[0].sar_longitude)
+            if not mmsi and priority_targets[0].matched_mmsi:
+                mmsi = priority_targets[0].matched_mmsi
+        elif len(correlation.scene_bbox) == 4:
+            coords = (
+                (correlation.scene_bbox[1] + correlation.scene_bbox[3]) / 2.0,
+                (correlation.scene_bbox[0] + correlation.scene_bbox[2]) / 2.0,
+            )
     elif sar_det_id:
         trigger_type = "SAR_DETECTION"
         target_detection_ids.append(sar_det_id)
@@ -174,7 +205,7 @@ def _resolve_inputs(request: AiInvestigationRequest) -> dict[str, Any]:
     else:
         raise HTTPException(
             status_code=400,
-            detail="Provide anomaly_id, mmsi, or sar_detection_id (with sar_job_id) to run an AI investigation.",
+            detail="Provide anomaly_id, correlation_id, mmsi, or sar_detection_id (with sar_job_id) to start an investigation.",
         )
 
     if sar_job_id:
@@ -234,7 +265,7 @@ def _resolve_inputs(request: AiInvestigationRequest) -> dict[str, Any]:
 
 def execute_investigation_pipeline(
     *,
-    trigger_type: Literal["ANOMALY", "VESSEL_MMSI", "SAR_DETECTION"],
+    trigger_type: Literal["ANOMALY", "VESSEL_MMSI", "SAR_DETECTION", "SAR_AIS_CASE"],
     primary_anomaly: Optional[AnomalyRecord] = None,
     related_anomalies: Optional[list[AnomalyRecord]] = None,
     sar_job: Optional[SarProcessingJob] = None,
@@ -254,6 +285,7 @@ def execute_investigation_pipeline(
     Supports `is_test_data=True` so clearly labelled test fixtures never mix with operational records.
     """
     sar_job_id = sar_job.job_id if sar_job else (primary_anomaly.sar_job_id if primary_anomaly else None)
+    corr_id = correlation.correlation_id if correlation else (primary_anomaly.correlation_id if primary_anomaly else None)
     det_id = (target_detection_ids[0] if target_detection_ids else None) or (
         primary_anomaly.sar_detection_id if primary_anomaly else None
     )
@@ -261,6 +293,7 @@ def execute_investigation_pipeline(
     dedup_key = _make_dedup_key(
         trigger_type=trigger_type,
         anomaly_id=anom_id,
+        correlation_id=corr_id if trigger_type == "SAR_AIS_CASE" else None,
         mmsi=target_mmsi,
         sar_job_id=sar_job_id,
         sar_detection_id=det_id,

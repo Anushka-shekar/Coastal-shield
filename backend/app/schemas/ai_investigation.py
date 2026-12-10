@@ -52,6 +52,9 @@ class AiInvestigationRequest(BaseModel):
     anomaly_id: Optional[str] = Field(
         default=None, description="Phase 6 anomaly ID to investigate"
     )
+    correlation_id: Optional[str] = Field(
+        default=None, description="Phase 5 SAR-AIS correlation ID to investigate"
+    )
     mmsi: Optional[str] = Field(
         default=None, description="Vessel MMSI from AIS or anomaly records"
     )
@@ -70,7 +73,7 @@ class AiInvestigationRequest(BaseModel):
 class AiInvestigationResult(BaseModel):
     investigation_id: str
     dedup_key: str
-    trigger_type: Literal["ANOMALY", "VESSEL_MMSI", "SAR_DETECTION"]
+    trigger_type: Literal["ANOMALY", "VESSEL_MMSI", "SAR_DETECTION", "SAR_AIS_CASE"]
     related_anomaly_id: Optional[str] = None
     related_sar_job_id: Optional[str] = None
     related_scene_id: Optional[str] = None

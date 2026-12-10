@@ -123,6 +123,7 @@ export const AnomalyDetectionPage: React.FC = () => {
   const [maxAisAgeMin, setMaxAisAgeMin] = useState<number>(120);
 
   const [analyzing, setAnalyzing] = useState<boolean>(false);
+  const [investigatingId, setInvestigatingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [activeRun, setActiveRun] = useState<AnomalyAnalysisRunSummary | null>(null);
 
@@ -269,6 +270,30 @@ export const AnomalyDetectionPage: React.FC = () => {
       setSelectedAnomaly(fresh);
     } catch {
       // Fall back cleanly to row record already loaded
+    }
+  };
+
+  const handleInvestigateAnomaly = async (anom: AnomalyRecord) => {
+    if (investigatingId) return;
+    setInvestigatingId(anom.anomaly_id);
+    setActionError(null);
+    try {
+      const result = await apiClient.runAiInvestigation({
+        anomaly_id: anom.anomaly_id,
+      });
+      navigate(
+        `/ai-intelligence?investigation_id=${encodeURIComponent(
+          result.investigation_id
+        )}&from_anomaly=${encodeURIComponent(anom.anomaly_id)}`
+      );
+    } catch (err: unknown) {
+      setActionError(
+        err instanceof Error
+          ? `Investigation launch failed: ${err.message}`
+          : "Failed to initiate Phase 7 AI investigation."
+      );
+    } finally {
+      setInvestigatingId(null);
     }
   };
 
@@ -739,16 +764,35 @@ export const AnomalyDetectionPage: React.FC = () => {
                   </span>
                   <button
                     type="button"
-                    onClick={() =>
-                      navigate(`/ai-intelligence?anomaly_id=${encodeURIComponent(selectedAnomaly.anomaly_id)}`)
-                    }
-                    className="inline-flex items-center gap-1 rounded border border-cyan-500/45 bg-[#0e2d4f] px-2 py-0.5 font-mono text-[10px] font-semibold text-cyan-200 transition hover:bg-[#14406e]"
+                    disabled={investigatingId !== null}
+                    onClick={() => void handleInvestigateAnomaly(selectedAnomaly)}
+                    className="inline-flex items-center gap-1.5 rounded border border-cyan-400/55 bg-[#0e345c] px-2.5 py-1 font-mono text-[11px] font-semibold text-cyan-100 transition hover:bg-[#14477a] disabled:opacity-55"
                   >
-                    <Bot className="h-3 w-3" />
-                    Investigate with AI Agents
+                    <Bot className="h-3.5 w-3.5" />
+                    {investigatingId === selectedAnomaly.anomaly_id
+                      ? "Starting Investigation..."
+                      : selectedAnomaly.evaluation_status === "PROVIDER_COVERAGE_MISMATCH" ||
+                        selectedAnomaly.evaluation_status === "INSUFFICIENT_DATA" ||
+                        selectedAnomaly.evaluation_status === "STALE_DATA"
+                      ? "Run Limited Investigation"
+                      : "Investigate Anomaly"}
                   </button>
                 </div>
               </div>
+
+              {(selectedAnomaly.evaluation_status === "PROVIDER_COVERAGE_MISMATCH" ||
+                selectedAnomaly.evaluation_status === "INSUFFICIENT_DATA" ||
+                selectedAnomaly.evaluation_status === "STALE_DATA") && (
+                <div className="flex items-start gap-2 rounded border border-amber-500/40 bg-amber-950/30 p-2.5 text-[11px] text-amber-200">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
+                  <span>
+                    A full evidence-based investigation cannot yet be performed because this record is marked{" "}
+                    <code className="font-mono">{selectedAnomaly.evaluation_status}</code>. Initiating an
+                    investigation will run a limited evidence check and preserve{" "}
+                    <code className="font-mono">INSUFFICIENT_EVIDENCE</code> status.
+                  </span>
+                </div>
+              )}
 
               {/* Plain-English Explanation */}
               <div className="rounded border border-[#183358] bg-[#081324] p-3 text-[11px] leading-relaxed text-slate-200">
@@ -928,11 +972,16 @@ export const AnomalyDetectionPage: React.FC = () => {
                   <th className="px-3.5 py-2.5">Confidence</th>
                   <th className="px-3.5 py-2.5">Observed Window (UTC)</th>
                   <th className="px-3.5 py-2.5">SAR Job</th>
+                  <th className="px-3.5 py-2.5 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#132642]">
                 {filteredAnomalies.map((a) => {
                   const isSel = selectedAnomaly?.anomaly_id === a.anomaly_id;
+                  const isLimited =
+                    a.evaluation_status === "PROVIDER_COVERAGE_MISMATCH" ||
+                    a.evaluation_status === "INSUFFICIENT_DATA" ||
+                    a.evaluation_status === "STALE_DATA";
                   return (
                     <tr
                       key={a.anomaly_id}
@@ -986,6 +1035,25 @@ export const AnomalyDetectionPage: React.FC = () => {
                       </td>
                       <td className="px-3.5 py-2 font-mono text-[10px] text-slate-400">
                         {a.sar_job_id ?? "AIS Only"}
+                      </td>
+                      <td
+                        className="px-3.5 py-2 text-right"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          disabled={investigatingId !== null}
+                          onClick={() => void handleInvestigateAnomaly(a)}
+                          title={
+                            isLimited
+                              ? "Limited coverage/data — launches constrained investigation preserving missing-evidence status"
+                              : "Start 6-agent LangGraph investigation for this anomaly"
+                          }
+                          className="inline-flex items-center gap-1 rounded border border-cyan-500/45 bg-[#0d2d4f] px-2.5 py-1 font-mono text-[10px] font-semibold text-cyan-200 transition hover:bg-[#13406e] disabled:opacity-55"
+                        >
+                          <Bot className="h-3 w-3" />
+                          {investigatingId === a.anomaly_id ? "Starting..." : "Investigate"}
+                        </button>
                       </td>
                     </tr>
                   );
