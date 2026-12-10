@@ -4,6 +4,15 @@ import type {
   AisFetchResponse,
   AisProvidersResponse,
   AisVesselReport,
+  AnomalyAnalysisRequest,
+  AnomalyAnalysisResponse,
+  AnomalyCategory,
+  AnomalyEvaluationStatus,
+  AnomalyHistoryResponse,
+  AnomalyListResponse,
+  AnomalyRecord,
+  AnomalySeverityLevel,
+  AnomalySummaryStats,
   CorrelationHistoryResponse,
   CorrelationRequest,
   CorrelationResult,
@@ -306,4 +315,71 @@ export const apiClient = {
       `/ais/correlations/${encodeURIComponent(correlationId)}`,
       signal
     ),
+
+  // Phase 6 Evidence-Based Maritime Anomaly Detection
+  getAnomalySummary: (signal?: AbortSignal) =>
+    fetchJson<AnomalySummaryStats>("/anomalies/summary", signal),
+
+  runAnomalyAnalysis: async (
+    payload: AnomalyAnalysisRequest
+  ): Promise<AnomalyAnalysisResponse> => {
+    const response = await fetch(`${API_BASE_URL}/anomalies/analyze`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) {
+      let detail = `${response.status} ${response.statusText}`;
+      try {
+        const body = (await response.json()) as { detail?: string };
+        if (body?.detail) detail = body.detail;
+      } catch {
+        // Ignore parse failure
+      }
+      throw new Error(detail);
+    }
+    return (await response.json()) as AnomalyAnalysisResponse;
+  },
+
+  listAnomalies: (
+    params?: {
+      category?: AnomalyCategory;
+      severity?: AnomalySeverityLevel;
+      evaluation_status?: AnomalyEvaluationStatus;
+      sar_job_id?: string;
+      mmsi?: string;
+      search?: string;
+    },
+    signal?: AbortSignal
+  ) => {
+    const query = new URLSearchParams();
+    if (params?.category) query.set("category", params.category);
+    if (params?.severity) query.set("severity", params.severity);
+    if (params?.evaluation_status) query.set("evaluation_status", params.evaluation_status);
+    if (params?.sar_job_id) query.set("sar_job_id", params.sar_job_id);
+    if (params?.mmsi) query.set("mmsi", params.mmsi);
+    if (params?.search?.trim()) query.set("search", params.search.trim());
+    const qs = query.toString();
+    return fetchJson<AnomalyListResponse>(`/anomalies${qs ? `?${qs}` : ""}`, signal);
+  },
+
+  getAnomaliesByCategory: (category: AnomalyCategory, signal?: AbortSignal) =>
+    fetchJson<AnomalyListResponse>(`/anomalies/category/${encodeURIComponent(category)}`, signal),
+
+  getAnomaliesBySeverity: (severity: AnomalySeverityLevel, signal?: AbortSignal) =>
+    fetchJson<AnomalyListResponse>(`/anomalies/severity/${encodeURIComponent(severity)}`, signal),
+
+  getAnomaliesBySarJob: (sarJobId: string, signal?: AbortSignal) =>
+    fetchJson<AnomalyListResponse>(`/anomalies/sar-job/${encodeURIComponent(sarJobId)}`, signal),
+
+  getAnomalyDetail: (anomalyId: string, signal?: AbortSignal) =>
+    fetchJson<AnomalyRecord>(`/anomalies/${encodeURIComponent(anomalyId)}`, signal),
+
+  getAnomalyHistory: (sarJobId?: string, signal?: AbortSignal) => {
+    const qs = sarJobId ? `?sar_job_id=${encodeURIComponent(sarJobId)}` : "";
+    return fetchJson<AnomalyHistoryResponse>(`/anomalies/history${qs}`, signal);
+  },
 };

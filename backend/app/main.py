@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import (
     ais,
+    anomalies,
     coverage,
     dashboard,
     environment,
@@ -13,6 +14,7 @@ from app.api.routes import (
     vessels,
 )
 from app.core.config import get_settings
+from app.core.database import init_db
 
 
 def create_app() -> FastAPI:
@@ -44,7 +46,10 @@ def create_app() -> FastAPI:
     application.include_router(coverage.router, prefix=prefix)
     application.include_router(satellite.router, prefix=prefix)
     application.include_router(ais.router, prefix=prefix)
+    application.include_router(anomalies.router, prefix=prefix)
     application.include_router(reports.router, prefix=prefix)
+
+    init_db()
 
     @application.get("/")
     def root() -> dict[str, str]:

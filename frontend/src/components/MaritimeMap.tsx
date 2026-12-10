@@ -13,6 +13,8 @@ import {
 import { Crosshair, Globe, Layers } from "lucide-react";
 import type {
   AisVesselReport,
+  AnomalyRecord,
+  AnomalySeverityLevel,
   CorrelatedSarTarget,
   CorrelationStatus,
   CoverageCategory,
@@ -228,6 +230,34 @@ function createCorrelatedTargetIcon(
   });
 }
 
+const ANOMALY_SEVERITY_HEX: Record<AnomalySeverityLevel, string> = {
+  HIGH: "#f43f5e",
+  MEDIUM: "#f59e0b",
+  LOW: "#38bdf8",
+};
+
+function createAnomalyIcon(
+  severity: AnomalySeverityLevel,
+  selected: boolean
+): L.DivIcon {
+  const color = ANOMALY_SEVERITY_HEX[severity] ?? "#f59e0b";
+  const ring = selected
+    ? `<circle cx="16" cy="16" r="14.5" fill="none" stroke="#ffffff" stroke-width="1.8" />`
+    : "";
+  return L.divIcon({
+    className: "coastal-marker-icon",
+    iconSize: [32, 32],
+    iconAnchor: [16, 16],
+    popupAnchor: [0, -14],
+    html: `<svg width="32" height="32" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
+      ${ring}
+      <polygon points="16,4 28,26 4,26" fill="${color}38" stroke="${color}" stroke-width="2" />
+      <circle cx="16" cy="20" r="2.2" fill="${color}" />
+      <line x1="16" y1="11" x2="16" y2="16.5" stroke="${color}" stroke-width="2" stroke-linecap="round" />
+    </svg>`,
+  });
+}
+
 function createLocationPinIcon(): L.DivIcon {
   return L.divIcon({
     className: "coastal-marker-icon",
@@ -358,10 +388,12 @@ interface MaritimeMapProps {
   radarTargets?: RadarTargetCandidate[];
   aisVessels?: AisVesselReport[];
   correlatedTargets?: CorrelatedSarTarget[];
+  anomalies?: AnomalyRecord[];
   selectedSatelliteId?: string | null;
   selectedTargetId?: string | null;
   selectedAisMmsi?: string | null;
   selectedCorrelatedId?: string | null;
+  selectedAnomalyId?: string | null;
   searchBbox?: [number, number, number, number] | null;
   center?: [number, number];
   zoom?: number;
@@ -383,6 +415,7 @@ interface MaritimeMapProps {
   onSelectTarget?: (target: RadarTargetCandidate) => void;
   onSelectAisVessel?: (vessel: AisVesselReport) => void;
   onSelectCorrelatedTarget?: (target: CorrelatedSarTarget) => void;
+  onSelectAnomaly?: (anomaly: AnomalyRecord) => void;
 }
 
 export const MaritimeMap: React.FC<MaritimeMapProps> = ({
@@ -393,10 +426,12 @@ export const MaritimeMap: React.FC<MaritimeMapProps> = ({
   radarTargets = [],
   aisVessels = [],
   correlatedTargets = [],
+  anomalies = [],
   selectedSatelliteId = null,
   selectedTargetId = null,
   selectedAisMmsi = null,
   selectedCorrelatedId = null,
+  selectedAnomalyId = null,
   searchBbox = null,
   center = GLOBAL_MAP_CENTER,
   zoom = GLOBAL_MAP_ZOOM,
@@ -418,6 +453,7 @@ export const MaritimeMap: React.FC<MaritimeMapProps> = ({
   onSelectTarget,
   onSelectAisVessel,
   onSelectCorrelatedTarget,
+  onSelectAnomaly,
 }) => {
   const [fitTrigger, setFitTrigger] = React.useState(0);
   const [resetTrigger, setResetTrigger] = React.useState(0);
@@ -840,6 +876,49 @@ export const MaritimeMap: React.FC<MaritimeMapProps> = ({
                       </div>
                     )}
                     <p className="text-[11px] text-slate-300">{ct.explanation}</p>
+                  </div>
+                </Popup>
+              </Marker>
+            );
+          })}
+
+          {/* Phase 6 Maritime Anomaly Markers */}
+          {anomalies.map((anom) => {
+            const isSel = selectedAnomalyId === anom.anomaly_id;
+            const hex = ANOMALY_SEVERITY_HEX[anom.severity] ?? "#f59e0b";
+            return (
+              <Marker
+                key={`anom-${anom.anomaly_id}`}
+                position={[anom.latitude, anom.longitude]}
+                icon={createAnomalyIcon(anom.severity, isSel)}
+                eventHandlers={{
+                  click: () => onSelectAnomaly?.(anom),
+                }}
+              >
+                <Popup minWidth={250}>
+                  <div className="space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] font-semibold text-slate-100">
+                        {anom.anomaly_id}
+                      </span>
+                      <span
+                        className="rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold"
+                        style={{ borderColor: `${hex}66`, color: hex }}
+                      >
+                        {anom.severity} · {anom.category}
+                      </span>
+                    </div>
+                    {anom.mmsi && (
+                      <div className="font-mono text-[11px] text-sky-300">
+                        MMSI {anom.mmsi}{anom.vessel_name ? ` · ${anom.vessel_name}` : ""}
+                      </div>
+                    )}
+                    {anom.sar_detection_id && (
+                      <div className="font-mono text-[11px] text-cyan-300">
+                        SAR Target: {anom.sar_detection_id}
+                      </div>
+                    )}
+                    <p className="text-[11px] text-slate-300">{anom.explanation}</p>
                   </div>
                 </Popup>
               </Marker>

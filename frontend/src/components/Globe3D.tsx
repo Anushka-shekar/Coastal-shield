@@ -3,6 +3,8 @@ import * as Cesium from "cesium";
 import { AlertTriangle, Compass, Crosshair, Globe, Info } from "lucide-react";
 import type {
   AisVesselReport,
+  AnomalyRecord,
+  AnomalySeverityLevel,
   CorrelatedSarTarget,
   CorrelationStatus,
   EnvironmentalAlert,
@@ -20,6 +22,12 @@ const CORR_HEX_MAP: Record<CorrelationStatus, string> = {
   INSUFFICIENT_DATA: "#94a3b8",
   PROVIDER_COVERAGE_MISMATCH: "#a855f7",
   AIS_DATA_UNAVAILABLE: "#64748b",
+};
+
+const ANOMALY_HEX_MAP: Record<AnomalySeverityLevel, string> = {
+  HIGH: "#f43f5e",
+  MEDIUM: "#f59e0b",
+  LOW: "#38bdf8",
 };
 
 interface OceanRegionBoundary {
@@ -46,11 +54,13 @@ interface Globe3DProps {
   radarTargets?: RadarTargetCandidate[];
   aisVessels?: AisVesselReport[];
   correlatedTargets?: CorrelatedSarTarget[];
+  anomalies?: AnomalyRecord[];
   selectedVesselId?: string | null;
   selectedSatelliteId?: string | null;
   selectedTargetId?: string | null;
   selectedAisMmsi?: string | null;
   selectedCorrelatedId?: string | null;
+  selectedAnomalyId?: string | null;
   center?: [number, number];
   zoom?: number;
   heightClass?: string;
@@ -65,6 +75,7 @@ interface Globe3DProps {
   onSelectTarget?: (target: RadarTargetCandidate) => void;
   onSelectAisVessel?: (vessel: AisVesselReport) => void;
   onSelectCorrelatedTarget?: (target: CorrelatedSarTarget) => void;
+  onSelectAnomaly?: (anomaly: AnomalyRecord) => void;
   onSwitchTo2D?: () => void;
 }
 
@@ -115,11 +126,13 @@ export const Globe3D: React.FC<Globe3DProps> = ({
   radarTargets = [],
   aisVessels = [],
   correlatedTargets = [],
+  anomalies = [],
   selectedVesselId = null,
   selectedSatelliteId = null,
   selectedTargetId = null,
   selectedAisMmsi = null,
   selectedCorrelatedId = null,
+  selectedAnomalyId = null,
   center = [18, 12],
   zoom = 2,
   heightClass = "h-[460px]",
@@ -134,6 +147,7 @@ export const Globe3D: React.FC<Globe3DProps> = ({
   onSelectTarget,
   onSelectAisVessel,
   onSelectCorrelatedTarget,
+  onSelectAnomaly,
   onSwitchTo2D,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -143,11 +157,13 @@ export const Globe3D: React.FC<Globe3DProps> = ({
   const targetLookupRef = useRef<Map<string, RadarTargetCandidate>>(new Map());
   const aisLookupRef = useRef<Map<string, AisVesselReport>>(new Map());
   const corrLookupRef = useRef<Map<string, CorrelatedSarTarget>>(new Map());
+  const anomalyLookupRef = useRef<Map<string, AnomalyRecord>>(new Map());
   const onSelectVesselRef = useRef(onSelectVessel);
   const onSelectSatelliteRef = useRef(onSelectSatellite);
   const onSelectTargetRef = useRef(onSelectTarget);
   const onSelectAisRef = useRef(onSelectAisVessel);
   const onSelectCorrRef = useRef(onSelectCorrelatedTarget);
+  const onSelectAnomalyRef = useRef(onSelectAnomaly);
 
   const [webglError, setWebglError] = useState<string | null>(null);
   const [viewerReady, setViewerReady] = useState(false);
@@ -158,6 +174,7 @@ export const Globe3D: React.FC<Globe3DProps> = ({
   onSelectTargetRef.current = onSelectTarget;
   onSelectAisRef.current = onSelectAisVessel;
   onSelectCorrRef.current = onSelectCorrelatedTarget;
+  onSelectAnomalyRef.current = onSelectAnomaly;
 
   // Initialize Cesium Viewer once without requiring a Cesium Ion token
   useEffect(() => {
@@ -234,6 +251,10 @@ export const Globe3D: React.FC<Globe3DProps> = ({
               const cId = entityId.replace("corr:", "");
               const corr = corrLookupRef.current.get(cId);
               if (corr) onSelectCorrRef.current?.(corr);
+            } else if (entityId.startsWith("anom:")) {
+              const aId = entityId.replace("anom:", "");
+              const anom = anomalyLookupRef.current.get(aId);
+              if (anom) onSelectAnomalyRef.current?.(anom);
             }
           }
         },
@@ -301,6 +322,7 @@ export const Globe3D: React.FC<Globe3DProps> = ({
     targetLookupRef.current.clear();
     aisLookupRef.current.clear();
     corrLookupRef.current.clear();
+    anomalyLookupRef.current.clear();
 
     // Maritime Region & Ocean Boundaries
     if (showOceanBoundaries) {
@@ -521,6 +543,32 @@ export const Globe3D: React.FC<Globe3DProps> = ({
       });
     }
 
+    // Phase 6 Maritime Anomalies
+    for (const anom of anomalies) {
+      anomalyLookupRef.current.set(anom.anomaly_id, anom);
+      const isSel = selectedAnomalyId === anom.anomaly_id;
+      const colorHex = ANOMALY_HEX_MAP[anom.severity] ?? "#f59e0b";
+      viewer.entities.add({
+        id: `anom:${anom.anomaly_id}`,
+        position: Cesium.Cartesian3.fromDegrees(anom.longitude, anom.latitude),
+        point: {
+          pixelSize: isSel ? 14 : 10,
+          color: Cesium.Color.fromCssColorString(colorHex),
+          outlineColor: Cesium.Color.fromCssColorString(isSel ? "#ffffff" : "#060d18"),
+          outlineWidth: isSel ? 2.5 : 1.5,
+        },
+        label: {
+          text: `${anom.category} (${anom.severity})`,
+          font: "10px JetBrains Mono, monospace",
+          fillColor: Cesium.Color.fromCssColorString(colorHex),
+          showBackground: true,
+          backgroundColor: Cesium.Color.fromCssColorString("#071528").withAlpha(0.85),
+          pixelOffset: new Cesium.Cartesian2(0, -16),
+          distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 3_500_000),
+        },
+      });
+    }
+
     // Searched location pin
     if (searchedLocation) {
       viewer.entities.add({
@@ -552,11 +600,13 @@ export const Globe3D: React.FC<Globe3DProps> = ({
     radarTargets,
     aisVessels,
     correlatedTargets,
+    anomalies,
     selectedVesselId,
     selectedSatelliteId,
     selectedTargetId,
     selectedAisMmsi,
     selectedCorrelatedId,
+    selectedAnomalyId,
     searchedLocation,
     showVessels,
     showEnvFlags,

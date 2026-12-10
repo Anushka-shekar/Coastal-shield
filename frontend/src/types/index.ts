@@ -640,3 +640,142 @@ export interface CorrelationHistoryResponse {
   correlations: CorrelationResult[];
   total: number;
 }
+
+// Phase 6: Evidence-Based Maritime Anomaly Detection
+export type AnomalyCategory =
+  | "AIS_GAP"
+  | "DARK_VESSEL_CANDIDATE"
+  | "ROUTE_DEVIATION"
+  | "SPEED_ANOMALY"
+  | "LOITERING"
+  | "UNUSUAL_STOP"
+  | "SAR_AIS_INCONSISTENCY"
+  | "POSSIBLE_RENDEZVOUS";
+
+export type AnomalySeverityLevel = "LOW" | "MEDIUM" | "HIGH";
+export type AnomalyConfidenceLevel = "LOW" | "MEDIUM" | "HIGH";
+export type AnomalyEvaluationStatus =
+  | "ANOMALY_DETECTED"
+  | "NO_ANOMALY_DETECTED"
+  | "INSUFFICIENT_DATA"
+  | "PROVIDER_COVERAGE_MISMATCH"
+  | "STALE_DATA"
+  | "PENDING_ANALYSIS"
+  | "ANALYSIS_FAILED";
+
+export interface AnomalyDetectionParameters {
+  ais_gap_minutes: number;
+  dark_vessel_min_snr_sigma: number;
+  dark_vessel_min_area_m2: number;
+  inconsistency_residual_km: number;
+  max_plausible_speed_knots: number;
+  speed_jump_knots: number;
+  loitering_max_radius_km: number;
+  loitering_min_hours: number;
+  unusual_stop_min_minutes: number;
+  route_deviation_deg: number;
+  route_deviation_min_km: number;
+  rendezvous_max_distance_km: number;
+  rendezvous_min_minutes: number;
+  rendezvous_max_speed_knots: number;
+  max_ais_age_minutes: number;
+}
+
+export interface CategoryEvaluationOutcome {
+  category: AnomalyCategory;
+  evaluation_status: AnomalyEvaluationStatus;
+  anomalies_found: number;
+  evaluated_records: number;
+  reason: string;
+  data_requirement: string;
+}
+
+export interface AnomalyRecord {
+  anomaly_id: string;
+  dedup_key: string;
+  category: AnomalyCategory;
+  mmsi: string | null;
+  secondary_mmsi: string | null;
+  vessel_name: string | null;
+  sar_job_id: string | null;
+  scene_id: string | null;
+  sar_detection_id: string | null;
+  correlation_id: string | null;
+  ais_batch_id: string | null;
+  latitude: number;
+  longitude: number;
+  first_observed_at: string;
+  last_observed_at: string;
+  detected_at: string;
+  last_analyzed_at: string;
+  analysis_count: number;
+  severity: AnomalySeverityLevel;
+  confidence_level: AnomalyConfidenceLevel;
+  confidence_rationale: string;
+  evaluation_status: AnomalyEvaluationStatus;
+  rule_name: string;
+  rule_version: string;
+  threshold_used: Record<string, unknown>;
+  evidence: Record<string, unknown>;
+  data_source: string;
+  data_freshness: string;
+  explanation: string;
+  run_id: string;
+  is_test_data: boolean;
+}
+
+export interface AnomalyAnalysisRunSummary {
+  run_id: string;
+  created_at: string;
+  rule_version: string;
+  sar_job_id: string | null;
+  scene_id: string | null;
+  correlation_id: string | null;
+  ais_batch_ids: string[];
+  provider: string | null;
+  evaluation_status: AnomalyEvaluationStatus;
+  total_anomalies_detected: number;
+  new_anomalies_stored: number;
+  duplicate_anomalies_skipped: number;
+  summary_text: string;
+  category_outcomes: CategoryEvaluationOutcome[];
+  parameters: AnomalyDetectionParameters;
+  is_test_data: boolean;
+}
+
+export interface AnomalyAnalysisRequest {
+  sar_job_id?: string | null;
+  correlation_id?: string | null;
+  ais_batch_ids?: string[];
+  include_stored_ais_history?: boolean;
+  expected_route_waypoints?: number[][];
+  parameters?: Partial<AnomalyDetectionParameters>;
+}
+
+export interface AnomalyAnalysisResponse {
+  run: AnomalyAnalysisRunSummary;
+  anomalies: AnomalyRecord[];
+}
+
+export interface AnomalyListResponse {
+  anomalies: AnomalyRecord[];
+  total: number;
+  filtered_by: Record<string, string | null>;
+}
+
+export interface AnomalyHistoryResponse {
+  runs: AnomalyAnalysisRunSummary[];
+  total: number;
+}
+
+export interface AnomalySummaryStats {
+  total_anomalies: number;
+  high_severity_count: number;
+  medium_severity_count: number;
+  low_severity_count: number;
+  total_analysis_runs: number;
+  latest_run_at: string | null;
+  by_category: Array<{ category: AnomalyCategory; count: number }>;
+  by_evaluation_status: Record<string, number>;
+  recent_anomalies: AnomalyRecord[];
+}

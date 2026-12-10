@@ -21,6 +21,11 @@ const AisCorrelationPage = lazy(() =>
     default: m.AisCorrelationPage,
   }))
 );
+const AnomalyDetectionPage = lazy(() =>
+  import("./pages/AnomalyDetectionPage").then((m) => ({
+    default: m.AnomalyDetectionPage,
+  }))
+);
 const VesselIntelligencePage = lazy(() =>
   import("./pages/VesselIntelligencePage").then((m) => ({
     default: m.VesselIntelligencePage,
@@ -58,6 +63,7 @@ export const App: React.FC = () => {
             <Route path="/coastal-monitoring" element={<CoastalMonitoringPage />} />
             <Route path="/satellite" element={<SatelliteIntelligencePage />} />
             <Route path="/ais-correlation" element={<AisCorrelationPage />} />
+            <Route path="/anomalies" element={<AnomalyDetectionPage />} />
             <Route path="/vessel-intelligence" element={<VesselIntelligencePage />} />
             <Route path="/investigations" element={<InvestigationCenterPage />} />
             <Route path="/environmental" element={<EnvironmentalMonitoringPage />} />
