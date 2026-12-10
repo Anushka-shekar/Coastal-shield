@@ -161,10 +161,15 @@ def correlate_detections_with_ais(
         unsuccessful_reason = provider_note or (
             f"AIS provider '{ais_provider}' coverage {cov_bbox} does not overlap SAR scene bounds {scene_bbox}."
         )
-    elif provider_status in ("provider_not_configured", "error"):
+    elif provider_status in ("provider_not_configured", "error", "empty"):
         evaluation_outcome = "AIS_DATA_UNAVAILABLE"
         unsuccessful_reason = provider_note or (
-            f"AIS provider '{ais_provider}' is unavailable or unconfigured."
+            f"AIS provider '{ais_provider}' is unavailable, unconfigured, or returned 0 vessels."
+        )
+    elif provider_status == "stale_data":
+        evaluation_outcome = "INSUFFICIENT_DATA"
+        unsuccessful_reason = provider_note or (
+            f"All AIS transmissions from '{ais_provider}' exceeded staleness threshold."
         )
     elif len(ais_vessels) == 0:
         evaluation_outcome = "AIS_DATA_UNAVAILABLE"

@@ -437,7 +437,7 @@ export interface SarDetectionsResponse {
   notice: string;
 }
 
-export type AisProviderId = "aisstream" | "digitraffic";
+export type AisProviderId = "digitraffic" | "barentswatch" | "global_ais_gateway" | "aisstream";
 export type CorrelationStatus =
   | "MATCHED"
   | "UNMATCHED_WITH_AIS_COVERAGE"
@@ -461,11 +461,12 @@ export interface AisProviderStatus {
   name: string;
   configured: boolean;
   requires_api_key: boolean;
-  status: "ready" | "provider_not_configured";
+  status: "ready" | "provider_not_configured" | "deprecated";
   coverage: string;
   coverage_bbox: number[];
   is_global: boolean;
   temporal_mode: string;
+  deprecated_notice?: string | null;
   limitations: string[];
   env_vars_required: string[];
 }
@@ -511,16 +512,25 @@ export interface AisFetchResponse {
   provider: string;
   provider_name: string;
   provider_coverage_bbox: number[];
-  status: "ok" | "provider_not_configured" | "coverage_mismatch" | "error";
+  status:
+    | "ok"
+    | "empty"
+    | "stale_data"
+    | "provider_not_configured"
+    | "coverage_mismatch"
+    | "error";
   bbox: number[];
   start_time: string | null;
   end_time: string | null;
   retrieved_at: string;
+  latest_observation_timestamp?: string | null;
+  freshness_summary?: string | null;
   total_raw_reports: number;
   deduplicated_vessels: number;
   data_quality?: AisDataQualitySummary;
   vessels: AisVesselReport[];
   error_detail: string | null;
+  suggested_alternatives?: string[];
   limitations_note: string;
 }
 

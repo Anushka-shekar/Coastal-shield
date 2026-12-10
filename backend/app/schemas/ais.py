@@ -2,7 +2,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
-AisProviderId = Literal["aisstream", "digitraffic"]
+AisProviderId = Literal["digitraffic", "barentswatch", "global_ais_gateway", "aisstream"]
 CorrelationStatus = Literal[
     "MATCHED",
     "UNMATCHED_WITH_AIS_COVERAGE",
@@ -28,11 +28,12 @@ class AisProviderStatus(BaseModel):
     name: str
     configured: bool
     requires_api_key: bool
-    status: Literal["ready", "provider_not_configured"]
+    status: Literal["ready", "provider_not_configured", "deprecated"]
     coverage: str
     coverage_bbox: list[float]  # [west, south, east, north]
     is_global: bool
     temporal_mode: str
+    deprecated_notice: Optional[str] = None
     limitations: list[str]
     env_vars_required: list[str]
 
@@ -99,6 +100,8 @@ class AisFetchResponse(BaseModel):
     provider_coverage_bbox: list[float] = Field(default_factory=list)
     status: Literal[
         "ok",
+        "empty",
+        "stale_data",
         "provider_not_configured",
         "coverage_mismatch",
         "error",
@@ -107,11 +110,14 @@ class AisFetchResponse(BaseModel):
     start_time: Optional[str] = None
     end_time: Optional[str] = None
     retrieved_at: str
+    latest_observation_timestamp: Optional[str] = None
+    freshness_summary: Optional[str] = None
     total_raw_reports: int
     deduplicated_vessels: int
     data_quality: AisDataQualitySummary = Field(default_factory=AisDataQualitySummary)
     vessels: list[AisVesselReport]
     error_detail: Optional[str] = None
+    suggested_alternatives: list[str] = Field(default_factory=list)
     limitations_note: str
 
 

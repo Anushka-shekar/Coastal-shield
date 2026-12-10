@@ -56,12 +56,18 @@ class Settings(BaseSettings):
     )
 
     # Phase 5 AIS integration & SAR-AIS correlation configuration
-    ais_default_provider: str = "aisstream"
+    ais_default_provider: str = "digitraffic"
+    digitraffic_ais_base_url: str = "https://meri.digitraffic.fi/api/ais/v1"
+    digitraffic_user_agent: str = "CoastalShieldAI/0.5 (maritime-research)"
+    barentswatch_token_url: str = "https://id.barentswatch.no/connect/token"
+    barentswatch_ais_url: str = "https://live.ais.barentswatch.no/v1/latest/combined"
+    barentswatch_client_id: str = ""
+    barentswatch_client_secret: str = ""
+    global_ais_api_url: str = ""
+    global_ais_api_key: str = ""
     aisstream_api_key: str = ""
     aisstream_ws_url: str = "wss://stream.aisstream.io/v0/stream"
     aisstream_sample_seconds: float = 8.0
-    digitraffic_ais_base_url: str = "https://meri.digitraffic.fi/api/ais/v1"
-    digitraffic_user_agent: str = "CoastalShieldAI/0.5 (maritime-research)"
     ais_default_max_distance_km: float = 5.0
     ais_default_max_time_diff_minutes: float = 90.0
 
