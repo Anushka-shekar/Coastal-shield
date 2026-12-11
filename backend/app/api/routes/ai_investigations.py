@@ -1,7 +1,8 @@
 from typing import Optional
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 
+from app.core.security import record_audit_log, verify_api_access
 from app.schemas.ai_investigation import (
     AiInvestigationListResponse,
     AiInvestigationRequest,
@@ -33,9 +34,20 @@ def ai_investigation_summary() -> AiInvestigationSummaryResponse:
 
 
 @router.post("/run", response_model=AiInvestigationResult)
-def trigger_ai_investigation(request: AiInvestigationRequest) -> AiInvestigationResult:
+def trigger_ai_investigation(
+    request: AiInvestigationRequest,
+    actor: str = Depends(verify_api_access),
+) -> AiInvestigationResult:
     """Orchestrate the 6-agent LangGraph investigation workflow on a Phase 6 anomaly, MMSI, or SAR detection."""
-    return run_ai_investigation(request)
+    res = run_ai_investigation(request)
+    record_audit_log(
+        action="RUN_AI_INVESTIGATION",
+        resource=res.investigation_id,
+        outcome="SUCCESS",
+        actor=actor,
+        detail=f"trigger={res.trigger_type}, status={res.status}",
+    )
+    return res
 
 
 @router.get("", response_model=AiInvestigationListResponse)

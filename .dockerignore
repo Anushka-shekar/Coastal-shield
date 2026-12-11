@@ -1,0 +1,11 @@
+node_modules
+dist
+.venv
+venv
+__pycache__
+*.pyc
+.env
+backend/data/satellite/scenes
+backend/data/satellite/jobs
+*.db
+.git

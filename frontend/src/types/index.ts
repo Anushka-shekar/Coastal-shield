@@ -242,6 +242,12 @@ export interface SettingsOverviewResponse {
     cors_origins_count: number;
     secrets_loaded_from_env: boolean;
     api_keys_required_phase1: boolean;
+    api_auth_enabled?: boolean;
+    api_token_configured?: boolean;
+    security_headers_enabled?: boolean;
+    frontend_secrets_exposed?: boolean;
+    audit_log_entries?: number;
+    smtp_configured?: boolean;
   };
 }
 
@@ -882,4 +888,167 @@ export interface AiInvestigationSummaryResponse {
   insufficient_evidence_count: number;
   llm_status: LlmProviderStatus;
   recent_investigations: AiInvestigationResult[];
+}
+
+// Phase 8: Investigation Reports, Alert Centre & Notifications
+export interface InvestigationReportRecord {
+  report_id: string;
+  investigation_id: string;
+  related_anomaly_id: string | null;
+  related_sar_job_id: string | null;
+  related_scene_id: string | null;
+  related_correlation_id: string | null;
+  mmsi: string | null;
+  vessel_name: string | null;
+  vessel_info: Record<string, unknown>;
+  sar_details: Record<string, unknown>;
+  ais_and_correlation_details: Record<string, unknown>;
+  anomaly_category: string;
+  anomaly_severity: string;
+  anomaly_rule_name: string | null;
+  anomaly_detected_at: string | null;
+  agent_findings: AgentFinding[];
+  verified_evidence: string[];
+  unverified_hypotheses: string[];
+  missing_or_conflicting_evidence: {
+    missing_evidence?: string[];
+    contradictory_evidence?: string[];
+  };
+  investigation_status: string;
+  investigation_confidence: AnomalyConfidenceLevel;
+  confidence_rationale: string;
+  limitations: string[];
+  final_findings: string;
+  recommended_next_steps: string[];
+  llm_provider_used: string;
+  llm_status: string;
+  investigation_timestamp: string;
+  generated_at: string;
+  revision: number;
+  is_test_data: boolean;
+}
+
+export interface InvestigationReportListResponse {
+  reports: InvestigationReportRecord[];
+  total: number;
+}
+
+export type MaritimeAlertStatus = "NEW" | "ACKNOWLEDGED" | "RESOLVED" | "DISMISSED";
+
+export interface AlertAuditEntry {
+  audit_id: string;
+  alert_id: string;
+  action: string;
+  actor: string;
+  note: string;
+  timestamp: string;
+}
+
+export interface MaritimeAlertRecord {
+  alert_id: string;
+  dedup_key: string;
+  anomaly_id: string | null;
+  investigation_id: string | null;
+  anomaly_category: string;
+  severity: string;
+  mmsi: string | null;
+  vessel_name: string | null;
+  latitude: number;
+  longitude: number;
+  detected_at: string;
+  created_at: string;
+  updated_at: string;
+  supporting_evidence: Record<string, unknown>;
+  data_quality_status: string;
+  coverage_status: string;
+  investigation_status: string;
+  alert_status: MaritimeAlertStatus;
+  is_read: boolean;
+  summary: string;
+  advisory_note: string;
+  audit_trail: AlertAuditEntry[];
+  is_test_data: boolean;
+}
+
+export interface AlertGenerateResponse {
+  evaluated_anomalies: number;
+  new_alerts_created: number;
+  duplicate_alerts_skipped: number;
+  filtered_out_by_preferences: number;
+  alerts: MaritimeAlertRecord[];
+  email_dispatch_summary: string;
+}
+
+export interface AlertListResponse {
+  alerts: MaritimeAlertRecord[];
+  total: number;
+  unread_count: number;
+}
+
+export interface AlertSummaryStats {
+  total_alerts: number;
+  unread_count: number;
+  high_severity_count: number;
+  medium_severity_count: number;
+  low_severity_count: number;
+  new_count: number;
+  acknowledged_count: number;
+  resolved_count: number;
+  dismissed_count: number;
+  by_category: Record<string, number>;
+  recent_alerts: MaritimeAlertRecord[];
+}
+
+export interface NotificationPreferenceConfig {
+  enabled_categories: string[];
+  min_severity: "LOW" | "MEDIUM" | "HIGH";
+  require_adequate_coverage: boolean;
+  in_app_enabled: boolean;
+  email_enabled: boolean;
+  email_recipients: string[];
+  smtp_configured: boolean;
+  smtp_status_note: string;
+  updated_at: string;
+}
+
+export interface NotificationPreferenceUpdate {
+  enabled_categories?: string[];
+  min_severity?: "LOW" | "MEDIUM" | "HIGH";
+  require_adequate_coverage?: boolean;
+  in_app_enabled?: boolean;
+  email_enabled?: boolean;
+  email_recipients?: string[];
+}
+
+export interface NotificationDeliveryLogRecord {
+  notification_id: string;
+  alert_id: string;
+  channel: "IN_APP" | "EMAIL";
+  status: "DELIVERED" | "SKIPPED" | "UNAVAILABLE" | "FAILED";
+  recipient: string;
+  title: string;
+  detail: string;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface NotificationHistoryResponse {
+  notifications: NotificationDeliveryLogRecord[];
+  total: number;
+  unread_in_app_count: number;
+}
+
+export interface AuditLogEntry {
+  audit_id: string;
+  timestamp: string;
+  actor: string;
+  action: string;
+  resource: string;
+  outcome: string;
+  detail: string;
+}
+
+export interface AuditLogListResponse {
+  items: AuditLogEntry[];
+  total: number;
 }

@@ -42,6 +42,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Investigation Center", to: "/investigations", icon: FolderSearch },
   { label: "Environmental Monitoring", to: "/environmental", icon: Waves },
   { label: "AI Investigation Centre", to: "/ai-intelligence", icon: Bot },
+  { label: "Alert Centre", to: "/alerts", icon: Bell },
   { label: "Reports", to: "/reports", icon: FileText },
   { label: "Settings", to: "/settings", icon: Settings },
 ];
@@ -59,6 +60,13 @@ export const AppLayout: React.FC = () => {
   const healthQuery = useApiQuery((signal) => apiClient.getHealth(signal), []);
   const vesselsQuery = useApiQuery((signal) => apiClient.getVessels(undefined, signal), []);
   const casesQuery = useApiQuery((signal) => apiClient.getInvestigations(undefined, signal), []);
+  const alertSummaryQuery = useApiQuery((signal) => apiClient.getAlertSummary(signal), [location.pathname]);
+  const notifHistoryQuery = useApiQuery((signal) => apiClient.getNotificationHistory(signal), [location.pathname]);
+
+  const unreadAlerts = alertSummaryQuery.data?.unread_count ?? 0;
+  const recentNotifs = (notifHistoryQuery.data?.notifications ?? [])
+    .filter((n) => n.channel === "IN_APP")
+    .slice(0, 5);
 
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -292,7 +300,7 @@ export const AppLayout: React.FC = () => {
               <SampleDataBadge label="DEMO DATA" />
             </div>
 
-            {/* Notification menu */}
+            {/* Live Phase 8 Notification Bell */}
             <div className="relative">
               <button
                 type="button"
@@ -304,34 +312,86 @@ export const AppLayout: React.FC = () => {
                 className="relative rounded-md border border-[#1a3050] bg-[#0a172b] p-1.5 text-slate-300 transition hover:border-cyan-500/40 hover:text-cyan-300"
               >
                 <Bell className="h-4 w-4" />
-                <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-amber-400" />
+                {unreadAlerts > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[9px] font-bold text-white">
+                    {unreadAlerts > 99 ? "99+" : unreadAlerts}
+                  </span>
+                )}
               </button>
 
               {showNotifications && (
-                <div className="absolute right-0 top-full z-40 mt-2 w-72 rounded-lg border border-[#1e385c] bg-[#0b182c] p-3 shadow-xl">
+                <div className="absolute right-0 top-full z-40 mt-2 w-80 rounded-lg border border-[#1e385c] bg-[#0b182c] p-3 shadow-xl">
                   <div className="flex items-center justify-between border-b border-[#162b49] pb-2">
                     <span className="text-xs font-semibold text-slate-100">
-                      Sample Notifications
+                      Notifications ({unreadAlerts} unread)
                     </span>
-                    <SampleDataBadge label="SAMPLE" />
+                    <div className="flex items-center gap-2 text-[10px]">
+                      {unreadAlerts > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void apiClient.markNotificationsRead().then(() => {
+                              alertSummaryQuery.refetch();
+                              notifHistoryQuery.refetch();
+                            });
+                          }}
+                          className="text-cyan-300 hover:underline"
+                        >
+                          Mark read
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowNotifications(false);
+                          navigate("/alerts");
+                        }}
+                        className="rounded border border-cyan-500/40 bg-[#0d2747] px-1.5 py-0.5 font-mono text-cyan-200 hover:bg-[#133763]"
+                      >
+                        Alert Centre
+                      </button>
+                    </div>
                   </div>
-                  <div className="mt-2 space-y-2 text-xs">
-                    <div className="rounded border border-[#162b49] bg-[#081324] p-2">
-                      <p className="font-medium text-amber-300">
-                        ENV-301 · Sample Sheen Alert
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-slate-400">
-                        Southern Malacca sample optical observation flagged.
-                      </p>
-                    </div>
-                    <div className="rounded border border-[#162b49] bg-[#081324] p-2">
-                      <p className="font-medium text-cyan-300">
-                        CASE-2026-014 · Dark Target Sample
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-slate-400">
-                        Phase 1 placeholder case awaiting Phase 2 AIS correlation.
-                      </p>
-                    </div>
+                  <div className="mt-2 max-h-64 space-y-2 overflow-y-auto text-xs">
+                    {recentNotifs.length === 0 ? (
+                      <div className="rounded border border-[#162b49] bg-[#081324] p-2.5 text-[11px] text-slate-400">
+                        No live anomaly notifications yet. Open{" "}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowNotifications(false);
+                            navigate("/alerts");
+                          }}
+                          className="text-cyan-300 underline"
+                        >
+                          Alert Centre
+                        </button>{" "}
+                        to evaluate Phase 6 anomalies.
+                      </div>
+                    ) : (
+                      recentNotifs.map((n) => (
+                        <button
+                          key={n.notification_id}
+                          type="button"
+                          onClick={() => {
+                            setShowNotifications(false);
+                            navigate("/alerts");
+                          }}
+                          className={`w-full rounded border p-2 text-left transition ${
+                            n.is_read
+                              ? "border-[#162b49] bg-[#081324]"
+                              : "border-cyan-500/35 bg-[#0e203b]"
+                          }`}
+                        >
+                          <p className="font-mono text-[11px] font-semibold text-cyan-200">
+                            {n.title}
+                          </p>
+                          <p className="mt-0.5 line-clamp-2 text-[10px] text-slate-400">
+                            {n.detail}
+                          </p>
+                        </button>
+                      ))
+                    )}
                   </div>
                 </div>
               )}

@@ -1,7 +1,8 @@
 from typing import Optional
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 
+from app.core.security import record_audit_log, verify_api_access
 from app.schemas.anomaly import (
     AnomalyAnalysisRequest,
     AnomalyAnalysisResponse,
@@ -31,9 +32,20 @@ def anomaly_summary() -> AnomalySummaryStats:
 
 
 @router.post("/analyze", response_model=AnomalyAnalysisResponse)
-def analyze_anomalies(request: AnomalyAnalysisRequest) -> AnomalyAnalysisResponse:
+def analyze_anomalies(
+    request: AnomalyAnalysisRequest,
+    actor: str = Depends(verify_api_access),
+) -> AnomalyAnalysisResponse:
     """Run deterministic Phase 6 anomaly detection on persisted SAR, AIS, and Correlation records."""
-    return run_anomaly_analysis(request)
+    res = run_anomaly_analysis(request)
+    record_audit_log(
+        action="RUN_ANOMALY_ANALYSIS",
+        resource=res.run.run_id,
+        outcome="SUCCESS",
+        actor=actor,
+        detail=f"sar_job={request.sar_job_id}, findings={res.run.total_anomalies_detected}",
+    )
+    return res
 
 
 @router.get("", response_model=AnomalyListResponse)

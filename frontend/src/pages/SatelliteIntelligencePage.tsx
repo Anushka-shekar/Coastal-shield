@@ -497,7 +497,7 @@ export const SatelliteIntelligencePage: React.FC = () => {
         label: "1. Catalogue search",
         status: searchState.data ? ("completed" as const) : ("pending" as const),
         detail: searchState.data
-          ? `${searchState.data.count} Sentinel-1 scenes`
+          ? `${searchState.data.observations.length} Sentinel-1 scenes`
           : "Ready",
         timestamp: null,
       },

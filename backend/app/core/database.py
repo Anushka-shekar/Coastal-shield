@@ -1,8 +1,10 @@
 from pathlib import Path
+import threading
 from typing import Generator, Optional
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.core.config import get_settings
@@ -52,15 +54,31 @@ SessionLocal = (
 )
 
 
-def init_db() -> None:
-    """Create ORM tables if they do not exist."""
-    if engine is None:
-        return
-    # Import models so metadata registers all mapped tables before create_all
-    import app.models.anomaly  # noqa: F401
-    import app.models.ai_investigation  # noqa: F401
+_init_lock = threading.Lock()
+_db_initialized = False
 
-    Base.metadata.create_all(bind=engine)
+
+def init_db() -> None:
+    """Create ORM tables idempotently and safely across concurrent workers."""
+    global _db_initialized
+    if engine is None or _db_initialized:
+        return
+    with _init_lock:
+        if _db_initialized:
+            return
+        # Import models so metadata registers all mapped tables before create_all
+        import app.models.anomaly  # noqa: F401
+        import app.models.ai_investigation  # noqa: F401
+        import app.models.alert  # noqa: F401
+        import app.models.investigation_report  # noqa: F401
+        import app.core.security  # noqa: F401
+
+        try:
+            Base.metadata.create_all(bind=engine, checkfirst=True)
+        except OperationalError as exc:
+            if "already exists" not in str(exc).lower():
+                raise
+        _db_initialized = True
 
 
 def get_db() -> Generator[Session, None, None]:
@@ -75,11 +93,28 @@ def get_db() -> Generator[Session, None, None]:
 
 
 def get_database_status() -> dict[str, str | bool]:
-    """Return non-sensitive database readiness metadata for health & settings views."""
+    """Return non-sensitive database readiness & live connectivity metadata."""
     postgres_configured = bool(settings.database_url.strip())
+    reachable = False
+    error_note = ""
+    if engine is not None:
+        try:
+            with engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
+            reachable = True
+        except Exception as exc:
+            reachable = False
+            error_note = f"Database unreachable ({exc.__class__.__name__})"
+
     return {
         "configured": postgres_configured or (engine is not None),
+        "reachable": reachable,
         "engine_planned": "PostgreSQL + PostGIS",
         "active_backend": "PostgreSQL/Configured" if postgres_configured else "SQLite Operational Store",
-        "status": "configured_active" if postgres_configured else "sqlite_operational_active",
+        "status": (
+            ("configured_active" if postgres_configured else "sqlite_operational_active")
+            if reachable
+            else "database_unavailable"
+        ),
+        "error": error_note,
     }

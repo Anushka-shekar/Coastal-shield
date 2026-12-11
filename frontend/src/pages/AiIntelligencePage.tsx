@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   AlertOctagon,
   AlertTriangle,
@@ -57,7 +57,9 @@ function fmtUtc(raw: string | null | undefined): string {
 }
 
 export const AiIntelligencePage: React.FC = () => {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [generatingReport, setGeneratingReport] = useState<boolean>(false);
   const initialInvParam = searchParams.get("investigation_id") ?? "";
   const initialAnomalyParam = searchParams.get("anomaly_id") ?? "";
   const fromAnomalyParam = searchParams.get("from_anomaly") ?? "";
@@ -883,9 +885,38 @@ export const AiIntelligencePage: React.FC = () => {
                       <FileText className="h-3.5 w-3.5" />
                       Investigation Report Agent Synthesis
                     </span>
-                    <span className="font-mono text-[10px] text-slate-400">
-                      {activeInv.llm_provider_used} ({activeInv.llm_status})
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-[10px] text-slate-400">
+                        {activeInv.llm_provider_used} ({activeInv.llm_status})
+                      </span>
+                      <button
+                        type="button"
+                        disabled={generatingReport}
+                        onClick={() => {
+                          setGeneratingReport(true);
+                          void apiClient
+                            .generateInvestigationReport({
+                              investigation_id: activeInv.investigation_id,
+                            })
+                            .then((rpt) => {
+                              navigate(
+                                `/reports?report_id=${encodeURIComponent(rpt.report_id)}`
+                              );
+                            })
+                            .catch((err: unknown) => {
+                              setActionError(
+                                err instanceof Error
+                                  ? err.message
+                                  : "Failed to generate Phase 8 investigation report."
+                              );
+                            })
+                            .finally(() => setGeneratingReport(false));
+                        }}
+                        className="rounded border border-cyan-400/50 bg-[#0d345c] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-cyan-100 transition hover:bg-[#14477a] disabled:opacity-55"
+                      >
+                        {generatingReport ? "Generating Report..." : "Generate Formal Report & PDF"}
+                      </button>
+                    </div>
                   </div>
                   <p className="whitespace-pre-line leading-relaxed text-slate-200">
                     {activeInv.final_explanation}

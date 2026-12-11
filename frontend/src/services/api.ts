@@ -8,6 +8,9 @@ import type {
   AiInvestigationRequest,
   AiInvestigationResult,
   AiInvestigationSummaryResponse,
+  AlertGenerateResponse,
+  AlertListResponse,
+  AlertSummaryStats,
   AnomalyAnalysisRequest,
   AnomalyAnalysisResponse,
   AnomalyCategory,
@@ -17,6 +20,7 @@ import type {
   AnomalyRecord,
   AnomalySeverityLevel,
   AnomalySummaryStats,
+  AuditLogListResponse,
   CorrelationHistoryResponse,
   CorrelationRequest,
   CorrelationResult,
@@ -25,7 +29,13 @@ import type {
   EnvironmentAlertsResponse,
   HealthResponse,
   InvestigationListResponse,
+  InvestigationReportListResponse,
+  InvestigationReportRecord,
   LlmProviderStatus,
+  MaritimeAlertRecord,
+  NotificationHistoryResponse,
+  NotificationPreferenceConfig,
+  NotificationPreferenceUpdate,
   ReportListResponse,
   SarDetectionsResponse,
   SarJobListResponse,
@@ -41,12 +51,19 @@ import type {
 export const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000/api";
 
+const API_ACCESS_TOKEN: string = import.meta.env.VITE_API_ACCESS_TOKEN || "";
+
+function buildAuthHeaders(isJson = false): Record<string, string> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (isJson) headers["Content-Type"] = "application/json";
+  if (API_ACCESS_TOKEN) headers["X-API-Key"] = API_ACCESS_TOKEN;
+  return headers;
+}
+
 async function fetchJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method: "GET",
-    headers: {
-      Accept: "application/json",
-    },
+    headers: buildAuthHeaders(false),
     signal,
   });
 
@@ -447,4 +464,160 @@ export const apiClient = {
       `/ai-investigations/${encodeURIComponent(investigationId)}`,
       signal
     ),
+
+  // Phase 8 Evidence-Based Investigation Reports, Alert Centre & Notifications
+  generateInvestigationReport: async (payload: {
+    investigation_id: string;
+    force_regenerate?: boolean;
+  }): Promise<InvestigationReportRecord> => {
+    const response = await fetch(`${API_BASE_URL}/reports/investigations/generate`, {
+      method: "POST",
+      headers: buildAuthHeaders(true),
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) {
+      let detail = `${response.status} ${response.statusText}`;
+      try {
+        const body = (await response.json()) as { detail?: string };
+        if (body?.detail) detail = body.detail;
+      } catch {
+        // Ignore parse failure
+      }
+      throw new Error(detail);
+    }
+    return (await response.json()) as InvestigationReportRecord;
+  },
+
+  listInvestigationReports: (
+    params?: { investigation_id?: string; mmsi?: string; search?: string },
+    signal?: AbortSignal
+  ) => {
+    const query = new URLSearchParams();
+    if (params?.investigation_id) query.set("investigation_id", params.investigation_id);
+    if (params?.mmsi) query.set("mmsi", params.mmsi);
+    if (params?.search?.trim()) query.set("search", params.search.trim());
+    const qs = query.toString();
+    return fetchJson<InvestigationReportListResponse>(
+      `/reports/investigations${qs ? `?${qs}` : ""}`,
+      signal
+    );
+  },
+
+  getInvestigationReportDetail: (reportId: string, signal?: AbortSignal) =>
+    fetchJson<InvestigationReportRecord>(
+      `/reports/investigations/${encodeURIComponent(reportId)}`,
+      signal
+    ),
+
+  getInvestigationReportPdfUrl: (reportId: string) =>
+    `${API_BASE_URL}/reports/investigations/${encodeURIComponent(reportId)}/pdf`,
+
+  getAlertSummary: (signal?: AbortSignal) =>
+    fetchJson<AlertSummaryStats>("/alerts/summary", signal),
+
+  listAlerts: (
+    params?: {
+      severity?: string;
+      category?: string;
+      alert_status?: string;
+      investigation_status?: string;
+      date_from?: string;
+      date_to?: string;
+      search?: string;
+    },
+    signal?: AbortSignal
+  ) => {
+    const query = new URLSearchParams();
+    if (params?.severity && params.severity !== "ALL") query.set("severity", params.severity);
+    if (params?.category && params.category !== "ALL") query.set("category", params.category);
+    if (params?.alert_status && params.alert_status !== "ALL") {
+      query.set("alert_status", params.alert_status);
+    }
+    if (params?.investigation_status && params.investigation_status !== "ALL") {
+      query.set("investigation_status", params.investigation_status);
+    }
+    if (params?.date_from) query.set("date_from", params.date_from);
+    if (params?.date_to) query.set("date_to", params.date_to);
+    if (params?.search?.trim()) query.set("search", params.search.trim());
+    const qs = query.toString();
+    return fetchJson<AlertListResponse>(`/alerts${qs ? `?${qs}` : ""}`, signal);
+  },
+
+  evaluateAlerts: async (payload?: {
+    anomaly_id?: string | null;
+    sar_job_id?: string | null;
+  }): Promise<AlertGenerateResponse> => {
+    const response = await fetch(`${API_BASE_URL}/alerts/evaluate`, {
+      method: "POST",
+      headers: buildAuthHeaders(true),
+      body: JSON.stringify(payload ?? {}),
+    });
+    if (!response.ok) {
+      let detail = `${response.status} ${response.statusText}`;
+      try {
+        const body = (await response.json()) as { detail?: string };
+        if (body?.detail) detail = body.detail;
+      } catch {
+        // Ignore parse failure
+      }
+      throw new Error(detail);
+    }
+    return (await response.json()) as AlertGenerateResponse;
+  },
+
+  applyAlertAction: async (
+    alertId: string,
+    payload: { action: "ACKNOWLEDGE" | "RESOLVE" | "DISMISS" | "MARK_READ"; actor?: string; note?: string }
+  ): Promise<MaritimeAlertRecord> => {
+    const response = await fetch(`${API_BASE_URL}/alerts/${encodeURIComponent(alertId)}/action`, {
+      method: "POST",
+      headers: buildAuthHeaders(true),
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) {
+      let detail = `${response.status} ${response.statusText}`;
+      try {
+        const body = (await response.json()) as { detail?: string };
+        if (body?.detail) detail = body.detail;
+      } catch {
+        // Ignore parse failure
+      }
+      throw new Error(detail);
+    }
+    return (await response.json()) as MaritimeAlertRecord;
+  },
+
+  getNotificationPreferences: (signal?: AbortSignal) =>
+    fetchJson<NotificationPreferenceConfig>("/alerts/preferences", signal),
+
+  updateNotificationPreferences: async (
+    payload: NotificationPreferenceUpdate
+  ): Promise<NotificationPreferenceConfig> => {
+    const response = await fetch(`${API_BASE_URL}/alerts/preferences`, {
+      method: "PUT",
+      headers: buildAuthHeaders(true),
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) {
+      throw new Error(`Failed to update preferences: ${response.status}`);
+    }
+    return (await response.json()) as NotificationPreferenceConfig;
+  },
+
+  getNotificationHistory: (signal?: AbortSignal) =>
+    fetchJson<NotificationHistoryResponse>("/alerts/notifications/history", signal),
+
+  markNotificationsRead: async (): Promise<{ marked_read_count: number }> => {
+    const response = await fetch(`${API_BASE_URL}/alerts/notifications/mark-read`, {
+      method: "POST",
+      headers: buildAuthHeaders(true),
+    });
+    if (!response.ok) {
+      throw new Error(`Failed to mark read: ${response.status}`);
+    }
+    return (await response.json()) as { marked_read_count: number };
+  },
+
+  getAuditLogs: (signal?: AbortSignal) =>
+    fetchJson<AuditLogListResponse>("/settings/audit-logs", signal),
 };

@@ -46,6 +46,11 @@ const AiIntelligencePage = lazy(() =>
     default: m.AiIntelligencePage,
   }))
 );
+const AlertCenterPage = lazy(() =>
+  import("./pages/AlertCenterPage").then((m) => ({
+    default: m.AlertCenterPage,
+  }))
+);
 const ReportsPage = lazy(() =>
   import("./pages/ReportsPage").then((m) => ({ default: m.ReportsPage }))
 );
@@ -68,6 +73,7 @@ export const App: React.FC = () => {
             <Route path="/investigations" element={<InvestigationCenterPage />} />
             <Route path="/environmental" element={<EnvironmentalMonitoringPage />} />
             <Route path="/ai-intelligence" element={<AiIntelligencePage />} />
+            <Route path="/alerts" element={<AlertCenterPage />} />
             <Route path="/reports" element={<ReportsPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />

@@ -23,6 +23,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { InvestigationReportsView } from "../components/InvestigationReportsView";
 import { MAP_REGIONS } from "../components/MaritimeMap";
 import { SampleDataBadge, SampleDataBanner } from "../components/SampleDataBanner";
 import { ErrorPanel, LoadingPanel } from "../components/StatePanel";
@@ -39,6 +40,9 @@ const STATUS_BAR_COLORS: Record<string, string> = {
 };
 
 export const ReportsPage: React.FC = () => {
+  const [reportTab, setReportTab] = useState<"investigation_reports" | "global_analytics">(
+    "investigation_reports"
+  );
   const [regionFilter, setRegionFilter] = useState<string>("Global View");
   const [statusDrilldown, setStatusDrilldown] = useState<string>("All Statuses");
   const [severityFilter, setSeverityFilter] = useState<string>("All Severities");
@@ -318,25 +322,58 @@ export const ReportsPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            className="inline-flex items-center gap-1.5 rounded-md border border-teal-500/40 bg-[#0b2530] px-3 py-1.5 text-xs font-medium text-teal-200 transition hover:bg-[#103545]"
-          >
-            <FileSpreadsheet className="h-3.5 w-3.5" />
-            Export CSV
-          </button>
-          <button
-            type="button"
-            onClick={handleExportPdf}
-            className="inline-flex items-center gap-1.5 rounded-md border border-cyan-500/40 bg-[#0e2444] px-3 py-1.5 text-xs font-medium text-cyan-200 transition hover:bg-[#14335e]"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Export PDF
-          </button>
+          <div className="inline-flex rounded-md border border-[#1d365a] bg-[#081324] p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setReportTab("investigation_reports")}
+              className={`rounded px-3 py-1 font-medium transition ${
+                reportTab === "investigation_reports"
+                  ? "bg-[#112a4d] text-cyan-200"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              Investigation Reports (Phase 8 PDF)
+            </button>
+            <button
+              type="button"
+              onClick={() => setReportTab("global_analytics")}
+              className={`rounded px-3 py-1 font-medium transition ${
+                reportTab === "global_analytics"
+                  ? "bg-[#112a4d] text-cyan-200"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              Global Analytics &amp; Samples
+            </button>
+          </div>
+
+          {reportTab === "global_analytics" && (
+            <>
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                className="inline-flex items-center gap-1.5 rounded-md border border-teal-500/40 bg-[#0b2530] px-3 py-1.5 text-xs font-medium text-teal-200 transition hover:bg-[#103545]"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5" />
+                Export CSV
+              </button>
+              <button
+                type="button"
+                onClick={handleExportPdf}
+                className="inline-flex items-center gap-1.5 rounded-md border border-cyan-500/40 bg-[#0e2444] px-3 py-1.5 text-xs font-medium text-cyan-200 transition hover:bg-[#14335e]"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Export PDF
+              </button>
+            </>
+          )}
         </div>
       </div>
 
+      {reportTab === "investigation_reports" ? (
+        <InvestigationReportsView />
+      ) : (
+        <>
       <SampleDataBanner
         label="DEMO DATA"
         compact
@@ -890,6 +927,8 @@ export const ReportsPage: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

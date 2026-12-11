@@ -83,6 +83,18 @@ class Settings(BaseSettings):
     ollama_model: str = "llama3.1"
     llm_timeout_seconds: float = 25.0
 
+    # Phase 8 Notifications (Optional SMTP Email Service), Security & Production Logging
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_use_tls: bool = True
+    smtp_from_email: str = ""
+    api_auth_enabled: bool = False
+    api_access_token: str = ""
+    log_level: str = "INFO"
+    log_file: str = ""
+
     model_config = SettingsConfigDict(
         env_file=(str(Path(__file__).resolve().parents[2] / ".env"), ".env"),
         env_file_encoding="utf-8",
